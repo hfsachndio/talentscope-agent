@@ -1,0 +1,13 @@
+[project]
+name = "talentscope-agent"
+version = "1.0.0"
+description = "TalentScope agent server — LangGraph Deep Agent + FastAPI for evidence-based, bias-guarded CV screening"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 125
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501", "B008"]
