@@ -73,8 +73,9 @@ and to Flash-Lite as the default model, which cut agent steps from ~15 s to ~1�
 ## What I'd build next
 
 1. **ATS integrations** (Greenhouse/Lever/Workable) so candidates flow in and decisions flow back.
-2. **Calibration loop** — learn rubric weights from the recruiter's overrides and interview outcomes,
-   and show where the AI and the recruiter disagree.
+2. **Calibration loop** — the eval suite shows the scorer is conservative on adjacent experience
+   (band accuracy 80%, top pick 100%); learn from recruiter overrides and interview outcomes, and show
+   where the AI and the recruiter disagree.
 3. **Stronger fairness tooling** — NER-based redaction, adverse-impact reporting on knockouts, and
    counterfactual tests in the eval suite (same CV, different name → same score).
 4. **Background jobs** for 500+ CV batches (queue + progress) instead of request-scoped runs.
