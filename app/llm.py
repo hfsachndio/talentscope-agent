@@ -173,7 +173,8 @@ def make_model(name: str, temperature: float = 0.2, timeout: float = 18.0) -> Ba
 
 
 async def structured[T: BaseModel](schema: type[T], system: str, user: str, cfg: ModelConfig, *, fast: bool = True) -> T:
-    """One structured-output call that walks the model chain; used inside tools."""
+    """One structured-output call that walks the model chain; used inside tools. Runs at temperature 0:
+    extraction and blind scoring should give the same answer for the same CV every time."""
     chain = model_chain(cfg, fast=fast)
     last: Exception | None = None
     missing: set[str] = set()
@@ -183,7 +184,7 @@ async def structured[T: BaseModel](schema: type[T], system: str, user: str, cfg:
                 continue
             try:
                 async with _llm_gate:
-                    model = make_model(name, cfg.temperature).with_structured_output(schema)
+                    model = make_model(name, 0.0).with_structured_output(schema)
                     out = await model.ainvoke([("system", system), ("human", user)])
                 if out is None:
                     raise ValueError("empty structured response")

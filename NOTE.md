@@ -25,9 +25,9 @@ A `deepagents` orchestrator owns the workflow and delegates specialised work:
 * **Planning & state** — the orchestrator writes a todo plan (streamed live), uses virtual files, and
   reads domain **skills** (scoring guide, competency frameworks, fair-hiring rules, outreach style)
   mounted read-only at `/skills/`.
-* **Four sub-agents** — `rubric-builder`, `outreach-writer`, `interview-kit-writer`, `pool-researcher`
-  — each with its own prompt, tools and call budget.
-* **Eleven custom tools** that are thin wrappers over **deterministic domain code**. The principle is
+* **Three sub-agents** — `rubric-builder`, `outreach-writer`, `pool-researcher` — each with its own
+  prompt, tools and call budget.
+* **Ten custom tools** that are thin wrappers over **deterministic domain code**. The principle is
   *the LLM judges, code decides*: knockout rules, weighted scoring, red-flag penalties, timeline
   checks and **verification that every quoted piece of evidence actually appears in the CV** are
   plain, unit-tested Python. Scoring is **blind** — the scorer only sees a redacted CV.
@@ -36,8 +36,8 @@ A `deepagents` orchestrator owns the workflow and delegates specialised work:
 * **Human in the loop** — `draft_email` is interrupt-gated. The run pauses (state checkpointed in
   Supabase Postgres), the recruiter approves/edits/rejects in the UI, and the run resumes on a
   *different* serverless invocation.
-* **Reliability & observability** — retries, a circuit-breaker model fallback, call limits, per-user
-  daily quotas; every run's events, tokens, latency, cost and fallbacks are persisted and replayable.
+* **Reliability & observability** — a fallback chain across Gemini versions with a circuit breaker,
+  call limits, per-user daily quotas, finished work kept even when the closing summary hits an overload; every run's events, tokens, latency, cost and fallbacks are persisted and replayable.
 
 ## What it does
 
@@ -46,12 +46,14 @@ A `deepagents` orchestrator owns the workflow and delegates specialised work:
 2. **Upload** — PDF/DOCX CVs are stored privately, parsed, facts extracted, identity redacted, and
    indexed for hybrid (pgvector + full-text) search.
 3. **Screen** — knockouts → blind scoring of all candidates in parallel → evidence check → red flags →
-   shortlist → summary, all visible step-by-step in a live agent console.
-4. **Decide** — ranked table, drag-and-drop pipeline, side-by-side compare, "ask the pool" chat,
-   tailored interview kits, approval-gated outreach, and a printable/CSV shortlist report.
+   summary, all visible step-by-step in a live agent console (typically under 10 s for five CVs).
+4. **Decide** — a swipe deck: one card per candidate with match score, total and relevant experience,
+   notice period, non-negotiables, strengths, gaps and flags; swipe right to shortlist, left to reject.
+   Plus a ranked table, "ask the agent" chat, approval-gated outreach and a printable/CSV report.
+   A first-run guide walks new users through the workspace.
 5. **Admin** — health dashboard (latency p50/p95, failure and fallback rates, tool reliability), run
    explorer with full traces, an **eval suite** on 15 labelled CVs across three professions, model/prompt switching without a
-   redeploy, usage limits, user management and an audit log. Reviewers get a read-only view.
+   redeploy, usage limits and an audit log. Reviewers get a read-only view.
 
 ## How long it took
 

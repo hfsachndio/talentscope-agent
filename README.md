@@ -66,23 +66,23 @@ flowchart LR
 │ write_todos · virtual files · /skills/ (read-only) · /memories/   │
 │ get_job_context · apply_knockouts · score_candidates              │
 │ move_candidate · compare_candidates · remember_preference · task  │
-└───┬───────────────┬──────────────────────┬─────────────────┬──────┘
-    │ task          │ task                 │ task            │ task
-rubric-builder  outreach-writer       interview-kit-writer  pool-researcher
-                (draft_email ⏸ human approval)               (hybrid search)
+└──────┬────────────────────────┬─────────────────────────┬─────────┘
+       │ task                   │ task                    │ task
+ rubric-builder           outreach-writer           pool-researcher
+                    (draft_email ⏸ human approval)   (hybrid search)
 ```
 
 | Piece | What it is | Where |
 |---|---|---|
-| **Orchestrator** | `deepagents.create_deep_agent` with a versioned system prompt that encodes the screening workflow (knockouts → blind scoring → shortlist → summary) | `app/agent/harness.py`, `prompts.py` |
+| **Orchestrator** | `deepagents.create_deep_agent` with a versioned system prompt that encodes the screening workflow (knockouts → blind scoring → summary; the recruiter shortlists in the swipe deck) | `app/agent/harness.py`, `prompts.py` |
 | **Planning** | `TodoListMiddleware` — the plan streams to the UI and updates live | harness |
-| **Sub-agents** | 4 specialists, each with its own prompt, tools and call budget, invoked via `task` | harness |
-| **Custom tools** | 11 typed tools; each receives the run context (user, job, run, model config) through LangGraph's `ToolRuntime`, so a tool can't touch another tenant's data even if the model passes a foreign id | `app/agent/tools.py` |
+| **Sub-agents** | 3 specialists, each with its own prompt, tools and call budget, invoked via `task` | harness |
+| **Custom tools** | 10 typed tools; each receives the run context (user, job, run, model config) through LangGraph's `ToolRuntime`, so a tool can't touch another tenant's data even if the model passes a foreign id | `app/agent/tools.py` |
 | **Skills** | `scoring-guide`, `competency-frameworks` (cross-industry: clinical, finance, customer-facing, sales, ops, engineering, education, hospitality…), `fair-hiring`, `outreach-style` — `SKILL.md` files mounted read-only at `/skills/` via a `CompositeBackend` (writes denied by a `FilesystemPermission`) | `app/agent/skills/` |
 | **Long-term memory** | The recruiter's preferences (Supabase `memories`) are mounted as `/memories/AGENTS.md` through `MemoryMiddleware`; the agent can add to them with `remember_preference` | harness, runner |
 | **Human-in-the-loop** | `interrupt_on={"draft_email": approve/edit/reject}`; the pause surfaces from inside the sub-agent to the API | harness |
 | **Durable state** | `AsyncPostgresSaver` checkpoints in Supabase — a run pauses on one serverless invocation and **resumes on another** | `app/agent/runner.py` |
-| **Resilience** | `ModelRetryMiddleware` → `OverloadFallback` (circuit breaker: on 503/429/timeout switch model and remember it for 2 min) → model & tool **call limits** | harness, `app/llm.py` |
+| **Resilience** | `ModelChainFallback`: on 503 / 429 / timeout / 404 walk a chain of Gemini versions (configured main + fallback, then 2.5-flash-lite, 2.5-flash, 2.0-flash, 2.0-flash-lite), with a 90 s circuit breaker per model and a clean "models busy" message if all fail; a run whose work finished but whose closing summary hit an overload still completes · model & tool **call limits** | harness, `app/llm.py` |
 | **Observability** | Every run streams typed events to the UI *and* is persisted (`agent_runs`, `agent_events`) with tokens, latency, est. cost and fallback flag — replayable in the run explorer | runner |
 
 ### The LLM judges; code decides
@@ -103,16 +103,18 @@ is plain, unit-tested Python (`app/agent/domain.py`):
   recommendation at *maybe*" rule are computed in code, not by the model.
 * **Timeline red flags** — overlapping full-time roles, gaps > 9 months, job hopping — computed from
   extracted dates and merged with the model's flags (keyword stuffing, inflated titles…).
-* **The agent never rejects a scored candidate** — only knockout failures are auto-rejected; maybes
-  stay with the recruiter.
+* **The agent never shortlists or rejects anyone** — it scores and summarises; the recruiter decides
+  in the swipe deck (or asks the agent explicitly to move someone).
 
 ## Data model (Supabase)
 
-`migrations/0001_core.sql` — versioned, applied once by `app/migrate.py` under an advisory lock
-(on cold start and via `python -m app.migrate`).
+`migrations/0001…0004` — versioned, applied once by `app/migrate.py` inside one transaction under a
+transaction-scoped advisory lock (on cold start and via `python -m app.migrate`). The app connects
+through Supabase's **transaction pooler** with small, short-lived pools — the session pooler caps
+clients at 15, which warm serverless instances can exhaust.
 
 `profiles` · `jobs` · `rubrics` (versioned) · `candidates` · `candidate_chunks` (pgvector 768-d + tsvector)
-· `scorecards` · `red_flags` · `emails` · `interview_kits` · `memories` · `agent_runs` · `agent_events`
+· `scorecards` (incl. `relevant_years`) · `red_flags` · `emails` · `memories` · `agent_runs` · `agent_events`
 · `eval_runs` · `app_settings` · `audit_log` · Storage bucket `cvs` (private, per-user folders).
 
 All user tables have an `owner_all` RLS policy (`owner_id = auth.uid()`); global tables (settings,
@@ -129,7 +131,7 @@ evals, audit) have RLS on with no client policies, so only the server can read t
 | `POST` | `/v1/jobs/{id}/knockouts/apply` | Re-apply knockout rules |
 | `GET` · `POST` | `/v1/samples` · `/v1/samples/load` | List / create a fictional sample role (`customer-success`, `icu-nurse`, `senior-accountant`) — instant, no model calls except embeddings |
 | `GET` | `/v1/usage` | Runs/tokens/cost in the last 24 h vs the user's limit |
-| `GET` | `/v1/admin/overview · runs · runs/{id} · evals · settings · users · audit` | Admin (read-only for reviewers, identities masked) |
+| `GET` | `/v1/admin/overview · runs · runs/{id} · evals · settings · users · audit` | Admin (read-only for reviewers, identities masked; the UI has no users page — admins are set by `ADMIN_EMAILS`) |
 | `POST/PUT` | `/v1/admin/evals · settings · guests/cleanup · users/{id}/role` | Admin writes (evals: anyone, 10-min cooldown) |
 
 SSE event types: `run · todos · agent_start · agent_end · tool_start · tool_end · progress · token · interrupt · done · error`.
@@ -156,7 +158,7 @@ reason a recruiter-override calibration loop is first on the roadmap.
 Measured on the Gemini free tier: `gemini-flash-latest` frequently returned **503** or hung until
 timeout, while `gemini-flash-lite-latest` answered agent steps in **~1–3 s** with good tool calling.
 So Flash-Lite is the default main model and Flash the fallback (`migrations/0002`), both switchable
-in **Admin → Model & prompts** without a redeploy. Thinking level is set to *low*; the circuit breaker
+in **Admin → Model & limits** without a redeploy, with older Gemini versions behind them in the chain. Thinking level is set to *low*; the circuit breaker
 means one overload costs one failed call, not one per step.
 
 Per-user **daily run limits** (guests 25, users 60 — admin-configurable) protect the shared quota.
@@ -177,7 +179,7 @@ export DATABASE_URL=postgresql://…  SUPABASE_URL=…  SUPABASE_SECRET_KEY=… 
 TEST_DATABASE_URL=postgresql://postgres@localhost:5432/talentscope_test .venv/bin/pytest -q
 ```
 
-31 tests: domain logic, redaction, parsing of real PDF/DOCX files, the circuit breaker, and
+44 tests: domain logic, redaction, parsing of real PDF/DOCX files, the model chain and circuit breaker, and
 **end-to-end flows through the real harness, Postgres, checkpointer and SSE with a scripted LLM**
 (`app/testing/fake_llm.py`) — rubric via sub-agent, full screening, hallucinated-quote rejection,
 approval → edit → resume across requests, hybrid search, memory, tenant isolation, RLS, rate limits,
@@ -193,7 +195,7 @@ hand-added secrets are `GEMINI_API_KEY` and `ADMIN_EMAILS`.
 
 | Risk | Mitigation / trade-off |
 |---|---|
-| Model overload / timeouts | Retry → circuit-breaker fallback to the other model → call limits; every run records `fallback_used` |
+| Model overload / timeouts | Model chain across Gemini versions + circuit breaker → friendly busy message; finished work is never thrown away; every run records `fallback_used` |
 | Hallucinated experience | Quote verification + score reduction; evidence precision tracked in evals |
 | Bias from identity | Redaction before scoring; fairness receipt; skills + prompt forbid proxies; knockouts are explicit rules |
 | Serverless limits (300 s) | Scoring fans out in one tool call (parallel, semaphore-bounded); sub-agents have call budgets |
