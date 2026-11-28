@@ -1,6 +1,6 @@
 # TalentScope — Agent server
 
-**A LangGraph Deep Agent that turns a stack of CVs into a shortlist a recruiter can defend.**
+**A LangGraph Deep Agent that turns a stack of CVs — for any job — into a shortlist a recruiter can defend.**
 Blind scoring against a weighted rubric, verbatim evidence for every score, deterministic knockout
 rules, red-flag detection, and outreach that pauses for human approval.
 
@@ -23,7 +23,8 @@ judgement. Generic "chat with your CVs" tools make it faster but not *defensible
 experience, can't explain a ranking, and quietly absorb bias from names and photos.
 
 TalentScope does **one workflow well** — *job description → rubric → screen → shortlist → outreach* —
-and is designed so every decision has a receipt.
+for **any role** (the samples span customer success, ICU nursing and accounting), and is designed so
+every decision has a receipt.
 
 ## Architecture
 
@@ -77,7 +78,7 @@ rubric-builder  outreach-writer       interview-kit-writer  pool-researcher
 | **Planning** | `TodoListMiddleware` — the plan streams to the UI and updates live | harness |
 | **Sub-agents** | 4 specialists, each with its own prompt, tools and call budget, invoked via `task` | harness |
 | **Custom tools** | 11 typed tools; each receives the run context (user, job, run, model config) through LangGraph's `ToolRuntime`, so a tool can't touch another tenant's data even if the model passes a foreign id | `app/agent/tools.py` |
-| **Skills** | `scoring-guide`, `competency-frameworks`, `fair-hiring`, `outreach-style` — `SKILL.md` files mounted read-only at `/skills/` via a `CompositeBackend` (writes denied by a `FilesystemPermission`) | `app/agent/skills/` |
+| **Skills** | `scoring-guide`, `competency-frameworks` (cross-industry: clinical, finance, customer-facing, sales, ops, engineering, education, hospitality…), `fair-hiring`, `outreach-style` — `SKILL.md` files mounted read-only at `/skills/` via a `CompositeBackend` (writes denied by a `FilesystemPermission`) | `app/agent/skills/` |
 | **Long-term memory** | The recruiter's preferences (Supabase `memories`) are mounted as `/memories/AGENTS.md` through `MemoryMiddleware`; the agent can add to them with `remember_preference` | harness, runner |
 | **Human-in-the-loop** | `interrupt_on={"draft_email": approve/edit/reject}`; the pause surfaces from inside the sub-agent to the API | harness |
 | **Durable state** | `AsyncPostgresSaver` checkpoints in Supabase — a run pauses on one serverless invocation and **resumes on another** | `app/agent/runner.py` |
@@ -126,7 +127,7 @@ evals, audit) have RLS on with no client policies, so only the server can read t
 | `GET` | `/v1/runs/{id}` · `/v1/jobs/{id}/runs` | Replay a run · list runs |
 | `POST` | `/v1/jobs/{id}/candidates` | Upload a CV (PDF/DOCX/TXT) → parse, extract, redact, embed |
 | `POST` | `/v1/jobs/{id}/knockouts/apply` | Re-apply knockout rules |
-| `POST` | `/v1/samples/load` | Create the fictional sample role (instant, no model calls except embeddings) |
+| `GET` · `POST` | `/v1/samples` · `/v1/samples/load` | List / create a fictional sample role (`customer-success`, `icu-nurse`, `senior-accountant`) — instant, no model calls except embeddings |
 | `GET` | `/v1/usage` | Runs/tokens/cost in the last 24 h vs the user's limit |
 | `GET` | `/v1/admin/overview · runs · runs/{id} · evals · settings · users · audit` | Admin (read-only for reviewers, identities masked) |
 | `POST/PUT` | `/v1/admin/evals · settings · guests/cleanup · users/{id}/role` | Admin writes (evals: anyone, 10-min cooldown) |
@@ -135,15 +136,13 @@ SSE event types: `run · todos · agent_start · agent_end · tool_start · tool
 
 ## Evaluation
 
-`app/services/evals.py` runs the blind scorer over six hand-labelled fictional CVs
-(`app/samples.py`: a strong fit, a solid generalist, a keyword-stuffer, overlapping dates, two knockout
-failures, a promising junior) against a gold rubric and reports **band accuracy, score-in-range,
-knockout accuracy, ranking, evidence precision and latency**. It's triggerable from the admin UI and
-stored per model/prompt version so regressions are visible.
-
-Latest live run (gemini-flash-lite, prompt v2): band **100%**, knockouts **100%**, evidence precision
-**100%**, ranking **correct**, score-in-range 83% (the overlapping-dates CV scored below my label
-range because of its red-flag penalty — kept as an honest disagreement rather than tuning the label).
+`app/services/evals.py` runs the blind scorer over **15 hand-labelled fictional CVs across three
+very different roles** (`app/samples.py`) — Customer Success Manager, ICU Registered Nurse and Senior
+Accountant — each against its own gold rubric. Every role includes a strong fit, a solid-but-different
+profile, a padded/inflated CV or inconsistent dates, and at least one knockout failure. The suite
+reports **band accuracy, score-in-range, knockout accuracy, top-pick ranking per role, evidence
+precision and latency**; it's triggerable from the admin UI and stored per model/prompt version so
+regressions are visible. Labels were written before running the model and are not tuned to pass.
 
 ## Model choice & reliability
 

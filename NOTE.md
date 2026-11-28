@@ -14,7 +14,9 @@ inconsistently, and can rarely explain afterwards why candidate #37 was rejected
 AI makes this faster, but a generic chatbot makes it *worse* in the ways that matter: it invents
 experience, can't justify a ranking, and absorbs bias from names and photos. So I scoped TalentScope to
 one workflow — **job description → rubric → screen → shortlist → outreach** — for one user, the
-recruiter, and designed it so every decision comes with a receipt.
+recruiter, and designed it so every decision comes with a receipt. It is deliberately **job-agnostic**:
+the same harness screens nurses, accountants and customer success managers (the three sample roles),
+because the domain knowledge lives in skills and the rubric is generated from each JD.
 
 ## How the harness is designed
 
@@ -48,7 +50,7 @@ A `deepagents` orchestrator owns the workflow and delegates specialised work:
 4. **Decide** — ranked table, drag-and-drop pipeline, side-by-side compare, "ask the pool" chat,
    tailored interview kits, approval-gated outreach, and a printable/CSV shortlist report.
 5. **Admin** — health dashboard (latency p50/p95, failure and fallback rates, tool reliability), run
-   explorer with full traces, an **eval suite** on labelled CVs, model/prompt switching without a
+   explorer with full traces, an **eval suite** on 15 labelled CVs across three professions, model/prompt switching without a
    redeploy, usage limits, user management and an audit log. Reviewers get a read-only view.
 
 ## How long it took
