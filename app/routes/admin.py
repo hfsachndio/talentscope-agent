@@ -35,7 +35,6 @@ async def overview(days: int = Query(14, ge=1, le=90), user: User = Depends(curr
                   count(*) filter (where status='failed')::int failed,
                   count(*) filter (where fallback_used)::int fallbacks,
                   coalesce(sum(tokens_in + tokens_out),0)::int tokens,
-                  coalesce(sum(cost_usd),0)::float cost,
                   coalesce(percentile_cont(0.5) within group (order by latency_ms),0)::int p50,
                   coalesce(percentile_cont(0.95) within group (order by latency_ms),0)::int p95
              from public.agent_runs
@@ -47,7 +46,6 @@ async def overview(days: int = Query(14, ge=1, le=90), user: User = Depends(curr
                   count(*) filter (where status='interrupted')::int awaiting_approval,
                   count(*) filter (where fallback_used)::int fallbacks,
                   coalesce(sum(tokens_in + tokens_out),0)::int tokens,
-                  coalesce(sum(cost_usd),0)::float cost,
                   coalesce(percentile_cont(0.5) within group (order by latency_ms),0)::int p50,
                   coalesce(percentile_cont(0.95) within group (order by latency_ms),0)::int p95,
                   coalesce(avg(llm_calls),0)::float avg_llm_calls
@@ -78,7 +76,7 @@ async def runs(status: str | None = None, kind: str | None = None, limit: int = 
                user: User = Depends(current_user)):
     rows = await db.fetch(
         """select r.id, r.owner_id, u.email, r.kind, r.status, r.model, r.prompt_version, r.llm_calls, r.tokens_in,
-                  r.tokens_out, r.cost_usd, r.latency_ms, r.fallback_used, r.error, r.started_at, j.title as job_title
+                  r.tokens_out, r.latency_ms, r.fallback_used, r.error, r.started_at, j.title as job_title
              from public.agent_runs r
              left join auth.users u on u.id = r.owner_id
              left join public.jobs j on j.id = r.job_id

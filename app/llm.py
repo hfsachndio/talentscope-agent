@@ -5,7 +5,7 @@
 * Secondary model (default gemini-flash-latest) is the automatic fallback when the main model is
   overloaded (503/429/timeouts); a circuit breaker remembers overloads for a cool-down window.
 * Every LLM call made during a run — by the orchestrator, a sub-agent, or a tool — is counted
-  by `UsageTracker`, which is how the run explorer and cost meter get their numbers.
+  by `UsageTracker`, which is how the run explorer and usage meter get their numbers.
 """
 from __future__ import annotations
 
@@ -23,21 +23,6 @@ from pydantic import BaseModel
 
 from .config import get_settings
 
-# USD per 1M tokens at Google's paid-tier list price (free tier is $0; shown as an estimate)
-PRICES = {
-    "flash-lite": (0.10, 0.40),
-    "flash": (0.30, 2.50),
-    "pro": (1.25, 10.0),
-}
-
-
-def price_for(model: str) -> tuple[float, float]:
-    m = model.lower()
-    for key in ("flash-lite", "pro", "flash"):
-        if key in m:
-            return PRICES[key]
-    return PRICES["flash"]
-
 
 @dataclass
 class ModelConfig:
@@ -52,14 +37,13 @@ class RunUsage:
     llm_calls: int = 0
     tokens_in: int = 0
     tokens_out: int = 0
-    cost_usd: float = 0.0
     models: set[str] = field(default_factory=set)
     fallback_used: bool = False
     primary_model: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {"llm_calls": self.llm_calls, "tokens_in": self.tokens_in, "tokens_out": self.tokens_out,
-                "cost_usd": round(self.cost_usd, 6), "models": sorted(self.models), "fallback_used": self.fallback_used}
+                "models": sorted(self.models), "fallback_used": self.fallback_used}
 
 
 current_usage: contextvars.ContextVar[RunUsage | None] = contextvars.ContextVar("current_usage", default=None)
@@ -149,8 +133,6 @@ class UsageTracker(AsyncCallbackHandler):
                     primary = self.usage.primary_model
                     if primary and ("lite" in model) != ("lite" in primary):  # served by the other tier
                         self.usage.fallback_used = True
-                pin, pout = price_for(model or self.usage.primary_model)
-                self.usage.cost_usd += tin / 1e6 * pin + tout / 1e6 * pout
 
 
 def make_model(name: str, temperature: float = 0.2, timeout: float = 18.0) -> BaseChatModel:

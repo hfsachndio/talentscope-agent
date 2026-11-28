@@ -1,5 +1,5 @@
 """Run engine: executes the Deep Agent, translates LangGraph's stream into UI events (SSE),
-persists every event for replay in the run explorer, and records usage/latency/cost.
+persists every event for replay in the run explorer, and records usage and latency.
 
 Event types sent to the browser:
   run · todos · agent_start · agent_end · tool_start · tool_end · progress · token · interrupt · done · error
@@ -224,9 +224,9 @@ async def _persist(rec: Recorder, run_id: str, req: RunRequest, status: str, fin
         await rec.flush()
         await db.execute(
             """update public.agent_runs set status=%s, output=%s, fallback_used=%s, llm_calls=%s, tokens_in=%s,
-                   tokens_out=%s, cost_usd=%s, latency_ms=%s, error=%s, finished_at=now() where id=%s""",
+                   tokens_out=%s, latency_ms=%s, error=%s, finished_at=now() where id=%s""",
             status, db.jb({"final": final_text, "interrupt": interrupt_payload}), usage.fallback_used,
-            usage.llm_calls, usage.tokens_in, usage.tokens_out, usage.cost_usd, latency, error, run_id)
+            usage.llm_calls, usage.tokens_in, usage.tokens_out, latency, error, run_id)
         if req.resume:
             await db.execute("update public.agent_runs set status='completed' where id=%s and status='interrupted'",
                              req.parent_run_id)

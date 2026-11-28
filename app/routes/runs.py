@@ -93,7 +93,7 @@ async def get_run(run_id: str, user: User = Depends(current_user)):
 @router.get("/jobs/{job_id}/runs")
 async def list_job_runs(job_id: str, user: User = Depends(current_user)):
     rows = await db.fetch(
-        """select id, kind, status, latency_ms, llm_calls, tokens_in, tokens_out, cost_usd, fallback_used,
+        """select id, kind, status, latency_ms, llm_calls, tokens_in, tokens_out, fallback_used,
                   started_at, output->>'final' as final, input->>'message' as message, thread_id
              from public.agent_runs where owner_id=%s and job_id=%s order by started_at desc limit 50""",
         user.id, job_id)
@@ -106,8 +106,8 @@ async def usage(user: User = Depends(current_user)):
     cap = None if user.is_admin else int(limits.get("guest_daily_runs" if user.is_guest else "user_daily_runs", 25))
     totals = await db.fetchrow(
         """select count(*)::int runs, coalesce(sum(tokens_in+tokens_out),0)::int tokens,
-                  coalesce(sum(cost_usd),0)::float cost, coalesce(avg(latency_ms),0)::int avg_latency
+                  coalesce(avg(latency_ms),0)::int avg_latency
              from public.agent_runs where owner_id=%s and started_at > now() - interval '24 hours' and kind <> 'eval'""",
         user.id)
-    return {"used": totals["runs"], "limit": cap, "tokens_24h": totals["tokens"], "cost_24h": totals["cost"],
+    return {"used": totals["runs"], "limit": cap, "tokens_24h": totals["tokens"],
             "avg_latency_ms": totals["avg_latency"], "is_admin": user.is_admin, "is_guest": user.is_guest}

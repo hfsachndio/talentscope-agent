@@ -1,7 +1,7 @@
 import pytest
 
 from app import llm
-from app.llm import ModelConfig, breaker_open, is_overload, price_for, structured, trip_breaker
+from app.llm import ModelConfig, breaker_open, is_overload, structured, trip_breaker
 from app.testing.fake_llm import ScriptedChatModel
 
 
@@ -19,12 +19,6 @@ def test_breaker_opens_and_expires(monkeypatch):
     assert breaker_open("m")
     monkeypatch.setattr(llm, "_overloaded_until", {"m": 0})
     assert not breaker_open("m")
-
-
-def test_price_table():
-    assert price_for("gemini-flash-lite-latest") == llm.PRICES["flash-lite"]
-    assert price_for("gemini-2.5-pro") == llm.PRICES["pro"]
-    assert price_for("unknown") == llm.PRICES["flash"]
 
 
 async def test_structured_switches_model_on_overload():
