@@ -60,8 +60,9 @@ A `deepagents` orchestrator owns the workflow and delegates specialised work:
 Roughly one focused weekend day of build time, using AI pair-programming as the brief encourages:
 about a third on the harness and domain logic, a third on the frontend, and the rest on Supabase
 schema/RLS, tests, deployment and live tuning. Live testing changed real decisions — for example,
-measuring that `gemini-flash-latest` was returning 503s on the free tier led to the circuit breaker
-and to Flash-Lite as the default model, which cut agent steps from ~15 s to ~1–3 s.
+measuring that `gemini-flash-latest` was returning 503s on the free tier led to the model fallback chain
+and to Flash-Lite as the default model, which cut agent steps from ~15 s to ~1–3 s; a production
+outage from Supabase's 15-client session pool led to the transaction pooler with small pools.
 
 ## Trade-offs I'd discuss
 
@@ -75,8 +76,8 @@ and to Flash-Lite as the default model, which cut agent steps from ~15 s to ~1�
 ## What I'd build next
 
 1. **ATS integrations** (Greenhouse/Lever/Workable) so candidates flow in and decisions flow back.
-2. **Calibration loop** — the eval suite shows the scorer is conservative on adjacent experience
-   (band accuracy 80%, top pick 100%); learn from recruiter overrides and interview outcomes, and show
+2. **Calibration loop** — the eval suite took band accuracy from 80% to 93% by anchoring the scale
+   and crediting transferable work; next, learn from swipe decisions and interview outcomes, and show
    where the AI and the recruiter disagree.
 3. **Stronger fairness tooling** — NER-based redaction, adverse-impact reporting on knockouts, and
    counterfactual tests in the eval suite (same CV, different name → same score).

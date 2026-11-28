@@ -146,12 +146,13 @@ reports **band accuracy, score-in-range, knockout accuracy, top-pick ranking per
 precision and latency**; it's triggerable from the admin UI and stored per model/prompt version so
 regressions are visible. Labels were written before running the model and are not tuned to pass.
 
-**Latest live run** (gemini-flash-lite, prompt v2, 15 cases): knockout accuracy **100%**, top pick
-per role **100%** (3/3), evidence precision **100%**, band accuracy **80%**, score-in-range **73%**,
-p50 4.8 s per case. The misses share one pattern: the scorer is *conservative on adjacent
-experience* (a med-surg nurse applying to ICU, an FP&A analyst applying for financial reporting),
-landing them in "no" where my labels say "maybe". That's a calibration finding, not a bug — and the
-reason a recruiter-override calibration loop is first on the roadmap.
+**Latest live run** (gemini-flash-lite, prompt v2, scoring at temperature 0, 15 cases): band accuracy
+**93%**, score-in-range **93%**, knockout accuracy **100%**, top pick per role **100%** (3/3), evidence
+precision **100%**, p50 5.5 s per case. An earlier run scored 80% / 73%: the scorer was conservative
+on *adjacent experience* (a med-surg nurse applying to ICU, a support lead applying for customer
+success). Three changes fixed most of it without touching the labels: explicit 0-5 anchors that credit
+transferable work, the maybe line at 40 (= related work on every criterion), and temperature 0 for
+run-to-run consistency. The remaining misses are weak CVs landing a few points under their range.
 
 ## Model choice & reliability
 
