@@ -50,5 +50,15 @@ async def embed(texts: list[str], task: str = "RETRIEVAL_DOCUMENT") -> list[list
     return out
 
 
+async def embed_or_none(texts: list[str], task: str = "RETRIEVAL_DOCUMENT") -> list[list[float] | None]:
+    """Embed when possible; on rate limits or outages store text only (keyword search still works)."""
+    if not get_settings().ai_configured:
+        return [None] * len(texts)
+    try:
+        return await embed(texts, task)
+    except (httpx.HTTPError, KeyError, ValueError):
+        return [None] * len(texts)
+
+
 def to_pgvector(v: list[float]) -> str:
     return "[" + ",".join(f"{x:.6f}" for x in v) + "]"

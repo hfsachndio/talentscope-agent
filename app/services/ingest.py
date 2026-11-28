@@ -26,7 +26,7 @@ async def ingest_text(owner_id: str, job_id: str, text: str, *, file_name: str |
     facts_d["knockout_checks"] = ko.checks
 
     chunks = parsing.chunk(red.text)
-    vectors = await embeddings.embed(chunks)
+    vectors = await embeddings.embed_or_none(chunks)
     async with db.conn() as c:
         async with c.transaction():
             cur = await c.execute(
@@ -40,5 +40,5 @@ async def ingest_text(owner_id: str, job_id: str, text: str, *, file_name: str |
                 await c.execute(
                     """insert into public.candidate_chunks (candidate_id, job_id, owner_id, ord, content, embedding)
                        values (%s,%s,%s,%s,%s,%s::extensions.vector)""",
-                    (cand["id"], job_id, owner_id, i, chunk, embeddings.to_pgvector(vec)))
+                    (cand["id"], job_id, owner_id, i, chunk, embeddings.to_pgvector(vec) if vec else None))
     return {**cand, "redactions": red.total, "chunks": len(chunks)}

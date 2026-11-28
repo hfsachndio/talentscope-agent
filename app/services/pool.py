@@ -9,7 +9,7 @@ with q as (select %(vec)s::extensions.vector as v, websearch_to_tsquery('english
 vec as (
   select c.id, row_number() over (order by c.embedding operator(extensions.<=>) q.v) as r
     from public.candidate_chunks c, q
-   where c.job_id = %(job)s::uuid and c.owner_id = %(owner)s::uuid
+   where c.job_id = %(job)s::uuid and c.owner_id = %(owner)s::uuid and q.v is not null and c.embedding is not null
    order by c.embedding operator(extensions.<=>) q.v limit 40),
 kw as (
   select c.id, row_number() over (order by ts_rank_cd(c.tsv, q.t) desc) as r
@@ -29,8 +29,8 @@ select ch.candidate_id, cand.display_name, cand.score as candidate_score, cand.s
 
 
 async def search(owner_id: str, job_id: str, query: str, k: int = 8) -> list[dict]:
-    [vec] = await embeddings.embed([query], task="RETRIEVAL_QUERY")
-    rows = await db.fetch_named(SQL, {"vec": embeddings.to_pgvector(vec), "text": query, "job": job_id,
+    [vec] = await embeddings.embed_or_none([query], task="RETRIEVAL_QUERY")
+    rows = await db.fetch_named(SQL, {"vec": embeddings.to_pgvector(vec) if vec else None, "text": query, "job": job_id,
                                       "owner": owner_id, "k": k * 2})
     seen: set[str] = set()
     out = []

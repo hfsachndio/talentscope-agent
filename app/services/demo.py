@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from .. import db, repo, samples
 from ..agent import domain
-from ..config import get_settings
 from . import embeddings, parsing
 from .redact import redact
 
@@ -25,7 +24,7 @@ async def create_sample_job(owner_id: str, role_key: str, sample_key: str) -> tu
     reds = [redact(cv["text"], names=[cv["facts"]["full_name"]]) for cv in cvs]
     chunk_lists = [parsing.chunk(r.text) for r in reds]
     flat = [c for cl in chunk_lists for c in cl]
-    vectors = await embeddings.embed(flat) if get_settings().ai_configured else [None] * len(flat)
+    vectors = await embeddings.embed_or_none(flat)
     ids: dict[str, str] = {}
     vi = 0
     async with db.conn() as c:

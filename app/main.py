@@ -51,8 +51,6 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="TalentScope Agent API", version=VERSION, lifespan=lifespan,
               docs_url="/docs", redoc_url=None)
 s = get_settings()
-app.add_middleware(CORSMiddleware, allow_origins=s.cors_origins, allow_origin_regex=s.cors_origin_regex,
-                   allow_credentials=False, allow_methods=["*"], allow_headers=["*"], max_age=600)
 
 
 @app.middleware("http")
@@ -63,6 +61,16 @@ async def timing(request: Request, call_next):
     resp = await call_next(request)
     resp.headers["Server-Timing"] = f"app;dur={(time.perf_counter() - t0) * 1000:.0f}"
     return resp
+
+
+app.add_middleware(CORSMiddleware, allow_origins=s.cors_origins, allow_origin_regex=s.cors_origin_regex,
+                   allow_credentials=False, allow_methods=["*"], allow_headers=["*"], max_age=600)
+
+
+@app.exception_handler(Exception)
+async def unhandled(_: Request, exc: Exception):
+    log.exception("unhandled error", exc_info=exc)
+    return JSONResponse({"detail": "Something went wrong on the server. Please try again."}, status_code=500)
 
 
 @app.exception_handler(NotFound)
