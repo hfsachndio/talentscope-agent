@@ -337,3 +337,41 @@ async def test_screen_finishes_when_models_are_busy_after_scoring(client, monkey
 
 async def _no_sleep(*_a, **_k):
     return None
+
+
+async def test_demo_workspace_has_a_role_at_every_step(client):
+    from app.samples import SAMPLE_ROLES, all_cases
+    await db.execute("delete from public.app_settings where key='demo_scorecards'")
+    await db.execute("delete from public.eval_runs")
+    r = await client.post("/v1/samples/demo", headers=as_user(CAROL))
+    assert r.status_code == 409 and "eval" in r.json()["detail"]
+
+    results = []
+    for role, cv in all_cases():
+        crit = [{"criterion_id": c["id"], "score": 4 if cv.get("strongest") else 2, "evidence": [], "rationale": "x"}
+                for c in role["rubric"]]
+        results.append({"role": role["key"], "case": cv["key"], "detail": {
+            "criteria": crit, "strengths": ["s"], "gaps": ["g"], "summary": "The candidate ...", "llm_flags": [],
+            "relevant_years": 3, "relevant_experience": "x"}})
+    await db.execute("insert into public.eval_runs (status, results) values ('completed', %s)", db.jb(results))
+
+    first = (await client.post("/v1/samples/demo", headers=as_user(CAROL))).json()
+    assert set(first["jobs"]) == {"demo-teacher", "demo-accountant", "demo-csm", "demo-icu"} and first["created"] == 4
+    again = (await client.post("/v1/samples/demo", headers=as_user(CAROL))).json()
+    assert again["jobs"] == first["jobs"] and again["created"] == 0
+
+    jobs = first["jobs"]
+    teacher = await db.fetchrow("select count(*)::int n from public.candidates where job_id=%s", jobs["demo-teacher"])
+    assert teacher["n"] == 0
+    acc = await db.fetch("select score from public.candidates where job_id=%s", jobs["demo-accountant"])
+    assert len(acc) == len(SAMPLE_ROLES["senior-accountant"]["cvs"]) and all(x["score"] is None for x in acc)
+    csm = await db.fetch("select display_name, score, stage, knockout_passed from public.candidates where job_id=%s", jobs["demo-csm"])
+    assert all((x["score"] is not None) == (x["knockout_passed"] is not False) for x in csm)
+    assert all(x["stage"] == "new" for x in csm)
+    icu = {x["display_name"]: x["stage"] for x in await db.fetch(
+        "select display_name, stage from public.candidates where job_id=%s", jobs["demo-icu"])}
+    assert icu["Grace Okonkwo"] == "shortlisted" and icu["Ahmed Raza"] == icu["Chloe Martin"] == "rejected"
+    mail = await db.fetchrow("select status from public.emails where job_id=%s", jobs["demo-icu"])
+    assert mail["status"] == "approved"
+    rub = await db.fetchrow("select version from public.rubrics where job_id=%s", jobs["demo-csm"])
+    assert rub["version"] == 1

@@ -13,9 +13,8 @@ from ..agent import domain
 from ..agent.runner import load_model_config
 from ..auth import User, current_user
 from ..config import get_settings
-from ..services import embeddings, parsing, storage
+from ..services import demo, parsing, storage
 from ..services.ingest import ingest_text
-from ..services.redact import redact
 
 router = APIRouter(prefix="/v1", tags=["candidates"])
 MAX_BYTES = 4 * 1024 * 1024
@@ -86,47 +85,25 @@ async def list_samples():
 async def load_sample(body: SampleIn | None = None, user: User = Depends(current_user)):
     """Create a fictional sample role with five CVs (facts pre-labelled, so this is instant)."""
     key = (body or SampleIn()).role
-    role = samples.SAMPLE_ROLES.get(key)
-    if not role:
+    if key not in samples.SAMPLE_ROLES:
         raise HTTPException(404, f"Unknown sample role {key!r}")
     existing = await db.fetchrow("select id from public.jobs where owner_id=%s and sample_key=%s", user.id, key)
     if existing:
         return {"job_id": existing["id"], "created": False}
-    j = role["job"]
-    job = await db.fetchrow(
-        """insert into public.jobs (owner_id, title, department, location, description, knockouts, is_sample, sample_key)
-           values (%s,%s,%s,%s,%s,%s,true,%s) returning id""",
-        user.id, j["title"], j["department"], j["location"], j["description"], db.jb(j["knockouts"]), key)
-    job_id = str(job["id"])
-    cvs = role["cvs"]
-    reds = [redact(cv["text"], names=[cv["facts"]["full_name"]]) for cv in cvs]
-    chunk_lists = [parsing.chunk(r.text) for r in reds]
-    flat = [c for cl in chunk_lists for c in cl]
-    vectors = await embeddings.embed(flat) if get_settings().ai_configured else [None] * len(flat)
-    vi = 0
-    async with db.conn() as c:
-        async with c.transaction():
-            for cv, red, chunks in zip(cvs, reds, chunk_lists, strict=True):
-                facts = {**cv["facts"], "redaction": red.removed,
-                         "timeline_flags": domain.timeline_flags(cv["facts"]["timeline"])}
-                ko = domain.apply_knockouts(j["knockouts"], facts)
-                facts["knockout_checks"] = ko.checks
-                cur = await c.execute(
-                    """insert into public.candidates (job_id, owner_id, display_name, email, file_name, raw_text,
-                           redacted_text, facts, knockout_passed, knockout_reasons)
-                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) returning id""",
-                    (job_id, user.id, cv["facts"]["full_name"], cv["facts"]["email"], cv["file_name"], cv["text"],
-                     red.text, db.jb(facts), ko.passed if ko.checks else None, db.jb(ko.reasons)))
-                cid = (await cur.fetchone())["id"]
-                for i, ch in enumerate(chunks):
-                    vec = vectors[vi]
-                    vi += 1
-                    await c.execute(
-                        """insert into public.candidate_chunks (candidate_id, job_id, owner_id, ord, content, embedding)
-                           values (%s,%s,%s,%s,%s,%s::extensions.vector)""",
-                        (cid, job_id, user.id, i, ch, embeddings.to_pgvector(vec) if vec else None))
+    job_id, _ = await demo.create_sample_job(user.id, key, key)
     await repo.audit(user.id, "sample.loaded", "job", job_id, {"role": key})
     return {"job_id": job_id, "created": True}
+
+
+@router.post("/samples/demo")
+async def load_demo(user: User = Depends(current_user)):
+    """A ready made workspace with a role at every step: blank, unscreened, ready to review, decided."""
+    try:
+        out = await demo.seed(user.id)
+    except demo.DemoUnavailable as e:
+        raise HTTPException(409, str(e)) from e
+    await repo.audit(user.id, "demo.loaded", "job", out["open"], {"jobs": len(out["jobs"])})
+    return out
 
 
 @router.delete("/jobs/{job_id}")
