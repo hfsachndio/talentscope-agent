@@ -105,8 +105,10 @@ async def apply_knockouts(runtime: Ctx) -> str:
         res = domain.apply_knockouts(rules, cand["facts"] or {})
         passed = res.passed if res.checks else None
         await db.execute(
-            "update public.candidates set knockout_passed = %s, knockout_reasons = %s where id = %s and owner_id = %s",
-            passed, db.jb(res.reasons), cand["id"], c.user_id)
+            """update public.candidates set knockout_passed = %s, knockout_reasons = %s,
+                      facts = jsonb_set(coalesce(facts, '{}'::jsonb), '{knockout_checks}', %s)
+                where id = %s and owner_id = %s""",
+            passed, db.jb(res.reasons), db.jb(res.checks), cand["id"], c.user_id)
         out.append({"id": cand["id"], "name": cand["display_name"], "passed": passed is not False,
                     "reasons": res.reasons, "unverified": [x["rule"] for x in res.checks if x["ok"] is None]})
     failed = [o for o in out if not o["passed"]]

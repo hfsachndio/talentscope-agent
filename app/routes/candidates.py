@@ -63,8 +63,10 @@ async def reapply_knockouts(job_id: str, user: User = Depends(current_user)):
     for c in cands:
         res = domain.apply_knockouts(job["knockouts"] or {}, c["facts"] or {})
         passed = res.passed if res.checks else None
-        await db.execute("update public.candidates set knockout_passed=%s, knockout_reasons=%s where id=%s and owner_id=%s",
-                         passed, db.jb(res.reasons), c["id"], user.id)
+        await db.execute("""update public.candidates set knockout_passed=%s, knockout_reasons=%s,
+                                   facts = jsonb_set(coalesce(facts, '{}'::jsonb), '{knockout_checks}', %s)
+                             where id=%s and owner_id=%s""",
+                         passed, db.jb(res.reasons), db.jb(res.checks), c["id"], user.id)
         out.append({"id": c["id"], "passed": passed, "checks": res.checks})
     return {"results": out}
 
@@ -108,6 +110,7 @@ async def load_sample(body: SampleIn | None = None, user: User = Depends(current
                 facts = {**cv["facts"], "redaction": red.removed,
                          "timeline_flags": domain.timeline_flags(cv["facts"]["timeline"])}
                 ko = domain.apply_knockouts(j["knockouts"], facts)
+                facts["knockout_checks"] = ko.checks
                 cur = await c.execute(
                     """insert into public.candidates (job_id, owner_id, display_name, email, file_name, raw_text,
                            redacted_text, facts, knockout_passed, knockout_reasons)

@@ -217,6 +217,8 @@ async def test_every_sample_role_loads_with_correct_knockouts(client):
         assert len(rows) == len(role["cvs"])
         expected = {cv["facts"]["full_name"]: cv["expected"]["knockout"] for cv in role["cvs"]}
         assert {x["display_name"]: x["knockout_passed"] for x in rows} == expected
+    checks = await db.fetch("select facts->'knockout_checks' k from public.candidates where owner_id=%s", BOB)
+    assert all(isinstance(r["k"], list) for r in checks) and any(r["k"] for r in checks)
     hannah = await db.fetchrow("select facts from public.candidates where display_name='Hannah Schmidt' and owner_id=%s", BOB)
     assert any(f["kind"] == "inconsistent_dates" for f in hannah["facts"]["timeline_flags"])  # overlapping posts
     bad = await client.post("/v1/samples/load", json={"role": "astronaut"}, headers=as_user(BOB))
