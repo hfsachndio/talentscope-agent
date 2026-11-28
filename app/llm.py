@@ -134,7 +134,10 @@ def make_model(name: str, temperature: float = 0.2, timeout: float = 20.0) -> Ba
 
 async def structured[T: BaseModel](schema: type[T], system: str, user: str, cfg: ModelConfig, *, fast: bool = True) -> T:
     """One structured-output call with retry + fallback; used inside tools."""
-    order = [cfg.fast_model, cfg.chat_model] if fast else [cfg.chat_model, cfg.fast_model]
+    pair = [cfg.chat_model, cfg.fast_model]
+    if fast:  # extraction-style work: prefer whichever configured model is the lite tier
+        pair.sort(key=lambda m: "lite" not in m)
+    order = pair
     if breaker_open(order[0]):
         order = order[::-1]
     last: Exception | None = None
