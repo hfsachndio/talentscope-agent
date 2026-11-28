@@ -62,5 +62,40 @@ async def test_structured_gives_up_cleanly():
 
     ScriptedChatModel.STRUCTURED = staticmethod(always_bad)
     llm._overloaded_until.clear()
-    with pytest.raises(RuntimeError, match="model unavailable"):
+    with pytest.raises(llm.ModelsBusy, match="overloaded"):
         await structured(Out, "s", "u", ModelConfig(chat_model="a", fast_model="b"))
+    llm._overloaded_until.clear()
+
+
+def test_model_chain_order_and_breaker():
+    llm._overloaded_until.clear()
+    cfg = ModelConfig(chat_model="gemini-flash-latest", fast_model="gemini-flash-lite-latest")
+    chain = llm.model_chain(cfg, fast=True)
+    assert chain[:2] == ["gemini-flash-lite-latest", "gemini-flash-latest"]
+    assert set(llm.FALLBACK_MODELS) <= set(chain) and len(chain) == len(set(chain))
+    trip_breaker("gemini-flash-lite-latest")
+    assert llm.model_chain(cfg, fast=True)[0] == "gemini-flash-latest"
+    llm._overloaded_until.clear()
+
+
+async def test_structured_skips_missing_models():
+    """A retired model name (404) is skipped and the next model in the chain answers."""
+    from pydantic import BaseModel
+
+    class Out(BaseModel):
+        ok: bool
+
+    llm._overloaded_until.clear()
+    seen: list[str] = []
+
+    def policy(schema, msgs):
+        seen.append("x")
+        if len(seen) <= 2:
+            raise RuntimeError("404 NOT_FOUND: models/x is not found")
+        return Out(ok=True)
+
+    ScriptedChatModel.STRUCTURED = staticmethod(policy)
+    out = await structured(Out, "s", "u", ModelConfig(chat_model="a", fast_model="b"))
+    assert out.ok and len(seen) == 3
+    assert breaker_open("a") and breaker_open("b")
+    llm._overloaded_until.clear()

@@ -11,7 +11,7 @@ from app.agent.schemas import CandidateFacts, CriterionScore, ScreenResult
 from app.samples import CSM, SAMPLE_ROLES
 from app.testing.fake_llm import ScriptedChatModel, tc
 
-from .conftest import ADMIN, ALICE, BOB, GUEST, as_user, parse_sse
+from .conftest import ADMIN, ALICE, BOB, CAROL, GUEST, as_user, parse_sse
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 GOLD_RUBRIC = CSM["rubric"]
@@ -24,6 +24,8 @@ STRONG = {  # marker in the strongest CV of each sample role → a verbatim line
 
 
 # ── scripted model behaviour ─────────────────────────────────────────────────
+BUSY = {"summary": False}  # flip to make the closing summary hit a provider overload
+
 def _tool_msgs(msgs):
     return [m for m in msgs if isinstance(m, ToolMessage)]
 
@@ -44,15 +46,13 @@ def policy(msgs, tools):
             return AIMessage("Rubric ready.")
         if ins.startswith("Screen"):
             if "apply_knockouts" not in last_names:
-                return AIMessage("", tool_calls=[tc("apply_knockouts", {})])
+                return AIMessage("", tool_calls=[tc("write_todos", {"todos": [{"content": "Knockouts", "status": "in_progress"}]}),
+                                                 tc("apply_knockouts", {})])
             if "score_candidates" not in last_names:
-                ko = json.loads(next(m.content for m in done if m.name == "apply_knockouts"))
-                return AIMessage("", tool_calls=[tc("score_candidates", {"candidate_ids": [p["id"] for p in ko["passed"]]})])
-            if "move_candidate" not in last_names:
-                res = json.loads(next(m.content for m in done if m.name == "score_candidates"))["results"]
-                return AIMessage("", tool_calls=[tc("move_candidate", {"candidate_id": res[0]["id"], "stage": "shortlisted",
-                                                                       "reason": "top score"})])
-            return AIMessage("Shortlisted the top candidate.")
+                return AIMessage("", tool_calls=[tc("score_candidates", {})])
+            if BUSY["summary"]:
+                raise RuntimeError("503 UNAVAILABLE: This model is currently experiencing high demand")
+            return AIMessage("Top candidate: Sara Mendes.")
         if "email" in ins.lower():
             if not done:
                 return AIMessage("", tool_calls=[tc("task", {"description": ins, "subagent_type": "outreach-writer"})])
@@ -104,7 +104,8 @@ def structured(schema, msgs):
         scores.append(CriterionScore(criterion_id=second_must, score=4,
                                      evidence=["Led a team of 400 engineers at NASA"], rationale="hallucinated"))
         return ScreenResult(scores=scores, strengths=["retention"], gaps=["none"], summary="The candidate ...",
-                            recommendation="yes")
+                            recommendation="yes", relevant_years=5.5 if strong else 2,
+                            relevant_experience="Customer success roles at SaaS companies")
     raise AssertionError(schema)
 
 
@@ -147,13 +148,13 @@ async def test_full_screening_workflow(client):
     events = await run(client, job_id, "screen")
     assert events[-1]["status"] == "completed", events[-1]
     names = [e.get("name") for e in events if e["type"] == "tool_end"]
-    assert names[:3] == ["apply_knockouts", "score_candidates", "move_candidate"]
+    assert names[:2] == ["apply_knockouts", "score_candidates"] and "move_candidate" not in names
     assert any(e["type"] == "progress" and e.get("event") == "scoring" for e in events)
     cands = await db.fetch("select display_name, score, stage, knockout_passed from public.candidates where job_id=%s "
                            "order by score desc nulls last", job_id)
     assert len(cands) == 5
     top = cands[0]
-    assert top["display_name"] == "Sara Mendes" and top["stage"] == "shortlisted"
+    assert top["display_name"] == "Sara Mendes" and top["stage"] == "new"  # the recruiter decides (swipe deck)
     assert {c["display_name"] for c in cands if c["knockout_passed"] is False} == {"Tom Becker"}  # 12-week notice
     assert all(c["score"] is None for c in cands if c["knockout_passed"] is False)  # failed knockouts not scored
 
@@ -167,7 +168,7 @@ async def test_full_screening_workflow(client):
 
     # usage was metered and the run is replayable
     run_row = await db.fetchrow("select * from public.agent_runs where id=%s", events[0]["run_id"])
-    assert run_row["status"] == "completed" and run_row["llm_calls"] >= 4 and run_row["tokens_in"] > 0
+    assert run_row["status"] == "completed" and run_row["llm_calls"] >= 3 and run_row["tokens_in"] > 0
     replay = await client.get(f"/v1/runs/{events[0]['run_id']}", headers=as_user(ALICE))
     assert replay.status_code == 200 and len(replay.json()["events"]) >= 6
 
@@ -310,3 +311,24 @@ async def test_delete_job_cascades(client):
     job = await db.fetchrow("select id from public.jobs where owner_id=%s and title='Upload test'", BOB)
     assert (await client.delete(f"/v1/jobs/{job['id']}", headers=as_user(BOB))).status_code == 200
     assert await db.fetchrow("select count(*)::int n from public.candidates where job_id=%s", job["id"]) == {"n": 0}
+
+
+async def test_screen_finishes_when_models_are_busy_after_scoring(client, monkeypatch):
+    """Google overloaded for the closing summary: scores are saved, run ends 'completed' with a note."""
+    install()
+    monkeypatch.setattr("asyncio.sleep", _no_sleep)
+    job_id = (await client.post("/v1/samples/load", json={"role": "senior-accountant"}, headers=as_user(CAROL))).json()["job_id"]
+    await run(client, job_id, "rubric", user=CAROL)
+    BUSY["summary"] = True
+    try:
+        events = await run(client, job_id, "screen", user=CAROL)
+    finally:
+        BUSY["summary"] = False
+    assert events[-1]["type"] == "done" and events[-1]["status"] == "completed", events[-1]
+    assert not any(e["type"] == "error" for e in events)
+    row = await db.fetchrow("select count(*) n from public.candidates where job_id=%s and score is not null", job_id)
+    assert row["n"] > 0
+
+
+async def _no_sleep(*_a, **_k):
+    return None

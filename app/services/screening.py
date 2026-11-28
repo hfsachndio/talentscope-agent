@@ -32,6 +32,7 @@ async def score_text(redacted_text: str, criteria: list[dict], cfg: ModelConfig,
         "criteria": verified, "overall": overall, "recommendation": band, "notes": notes,
         "strengths": result.strengths, "gaps": result.gaps, "summary": result.summary,
         "llm_flags": [f.model_dump() for f in result.red_flags], "quotes_dropped": dropped,
+        "relevant_years": result.relevant_years, "relevant_experience": result.relevant_experience,
     }
 
 
@@ -43,10 +44,11 @@ async def screen_candidate(owner_id: str, cand: dict, rubric: dict, cfg: ModelCo
         async with c.transaction():
             await c.execute(
                 """insert into public.scorecards (candidate_id, job_id, owner_id, rubric_version, overall,
-                       recommendation, criteria, strengths, gaps, run_id)
-                   values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                       recommendation, criteria, strengths, gaps, run_id, relevant_years, relevant_summary)
+                   values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                 (cand["id"], cand["job_id"], owner_id, rubric["version"], res["overall"], res["recommendation"],
-                 db.jb(res["criteria"]), db.jb(res["strengths"]), db.jb(res["gaps"]), run_id))
+                 db.jb(res["criteria"]), db.jb(res["strengths"]), db.jb(res["gaps"]), run_id,
+                 res["relevant_years"], res["relevant_experience"] or None))
             await c.execute("delete from public.red_flags where candidate_id = %s and owner_id = %s",
                             (cand["id"], owner_id))
             for f in flags:

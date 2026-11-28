@@ -70,13 +70,11 @@ class ScreenResult(BaseModel):
     red_flags: list[FlagOut] = Field(default_factory=list)
     summary: str = Field(description="2 sentences, neutral tone, refers to 'the candidate'")
     recommendation: Recommendation
-
-
-class InterviewQuestion(BaseModel):
-    question: str
-    targets: str = Field(description="which rubric criterion or gap this probes")
-    good_answer: str = Field(description="what a strong answer contains")
-    follow_up: str = ""
+    relevant_years: float | None = Field(default=None, ge=0, le=60,
+                                         description="years of experience directly relevant to THIS role, "
+                                                     "from the CV's dates; null if it cannot be told")
+    relevant_experience: str = Field(default="", max_length=200,
+                                     description="one short line: which experience counts as relevant and where")
 
 
 class PoolAnswer(BaseModel):

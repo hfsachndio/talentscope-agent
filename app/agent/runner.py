@@ -19,7 +19,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 from langgraph.types import Command
 
 from .. import db, repo
-from ..llm import ModelConfig, RunUsage, UsageTracker, current_usage
+from ..llm import BUSY_MESSAGE, ModelConfig, ModelsBusy, RunUsage, UsageTracker, current_usage, is_overload
 from .context import RunContext
 from .harness import MEMORY_PATH, build_agent, memory_file
 
@@ -66,7 +66,7 @@ def instruction_for(kind: str, message: str | None, has_rubric: bool) -> str:
         return f"{verb} the scoring rubric for this job by delegating to the rubric-builder sub-agent.{extra}"
     if kind == "screen":
         return ("Screen every candidate for this job who has not been screened yet, following your screening "
-                "workflow (knockouts → blind scoring → shortlist → summary)." + (f" Notes: {message}" if message else ""))
+                "workflow (knockouts → blind scoring → summary). Do not move anyone." + (f" Notes: {message}" if message else ""))
     return message or "Summarise the current state of this job's pipeline."
 
 
@@ -122,6 +122,7 @@ async def run_agent(req: RunRequest) -> AsyncIterator[dict]:
     ctx = RunContext(user_id=req.user_id, job_id=job_id, run_id=run_id, model=cfg)
 
     status, final_text, error, interrupt_payload = "completed", "", None, None
+    tools_ok = 0
     yield rec.add({"type": "run", "run_id": run_id, "thread_id": thread_id, "kind": kind,
                    "model": cfg.chat_model, "prompt_version": cfg.prompt_version})
     try:
@@ -182,6 +183,8 @@ async def run_agent(req: RunRequest) -> AsyncIterator[dict]:
                     elif isinstance(m, ToolMessage):
                         meta = open_tools.pop(m.tool_call_id, {"name": m.name, "agent": ns_agent.get(ns, ROOT)})
                         ok = getattr(m, "status", "success") != "error" and not str(m.content).startswith("Error")
+                        if ok and meta["name"] not in ("write_todos", "get_job_context", "read_file", "ls"):
+                            tools_ok += 1
                         if meta["name"] == "task":
                             yield rec.add({"type": "agent_end", "tool_call_id": m.tool_call_id, "ok": ok,
                                            "result": _trim(m.content, 800)})
@@ -197,8 +200,17 @@ async def run_agent(req: RunRequest) -> AsyncIterator[dict]:
                        "client disconnected before the run finished")
         raise
     except Exception as e:  # noqa: BLE001 — every failure becomes a visible, recorded run state
-        status, error = "failed", f"{type(e).__name__}: {e}"[:800]
-        yield rec.add({"type": "error", "message": error})
+        busy = isinstance(e, ModelsBusy) or is_overload(e)
+        if busy and status != "interrupted" and tools_ok > 0:
+            # the work itself (rubric saved, CVs scored…) is done and stored; only the closing summary
+            # could not be written because every model was overloaded — finish honestly, not as a failure
+            final_text = ("Done — results are saved and shown in the workspace. (The written summary was "
+                          "skipped because Google's models are busy right now.)")
+            yield rec.add({"type": "token", "text": final_text})
+        else:
+            status = "failed"
+            error = BUSY_MESSAGE if busy else f"{type(e).__name__}: {e}"[:800]
+            yield rec.add({"type": "error", "message": error})
     current_usage.reset(token)
     latency = int((time.perf_counter() - started) * 1000)
     yield rec.add({"type": "done", "final": final_text, "status": status, "latency_ms": latency, **usage.as_dict()})

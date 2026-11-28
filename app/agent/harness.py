@@ -4,18 +4,19 @@
     │ write_todos · virtual files · skills · memory · task   │
     │ get_job_context · apply_knockouts · score_candidates   │
     │ move_candidate · compare_candidates · remember_pref.   │
-    └──┬──────────────┬──────────────────┬───────────────┬───┘
-       │ task         │ task             │ task          │ task
-  rubric-builder  outreach-writer   interview-kit   pool-researcher
-                  (draft_email ⏸ human approval)
+    └──────┬──────────────────┬──────────────────────┬───────┘
+           │ task             │ task                 │ task
+     rubric-builder     outreach-writer         pool-researcher
+                     (draft_email ⏸ human approval)
 
-Middleware: retry → fallback (fast model) → call limits; skills are read-only files mounted at
-/skills/; the recruiter's long-term preferences are mounted at /memories/AGENTS.md.
+Middleware: model-chain fallback with a circuit breaker → call limits; skills are read-only files
+mounted at /skills/; the recruiter's long-term preferences are mounted at /memories/AGENTS.md.
 Checkpoints live in Supabase Postgres, which is what lets a run pause for approval on one
 serverless invocation and resume on another.
 """
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 from deepagents import create_deep_agent
@@ -24,12 +25,11 @@ from deepagents.middleware.filesystem import FilesystemPermission
 from langchain.agents.middleware import (
     AgentMiddleware,
     ModelCallLimitMiddleware,
-    ModelRetryMiddleware,
     TodoListMiddleware,
     ToolCallLimitMiddleware,
 )
 
-from ..llm import ModelConfig, breaker_open, is_overload, make_model, trip_breaker
+from ..llm import BUSY_MESSAGE, ModelConfig, ModelsBusy, make_model, model_chain, skip_model
 from . import prompts, tools
 from .context import RunContext
 
@@ -37,31 +37,43 @@ SKILLS_DIR = Path(__file__).resolve().parent / "skills"
 MEMORY_PATH = "/memories/AGENTS.md"
 
 
-class OverloadFallback(AgentMiddleware):
-    """Model fallback with a circuit breaker: on 503/429/timeout switch to the fast model, and keep
-    using it for a cool-down window so later steps don't pay a failed round-trip first."""
+class ModelChainFallback(AgentMiddleware):
+    """Walks a chain of Gemini versions on 503/429/timeout/404, with a circuit breaker so later steps
+    skip a model that just failed. Two passes with a short pause, then a clean ModelsBusy error."""
 
-    def __init__(self, primary: str, fast: str, temperature: float):
+    def __init__(self, cfg: ModelConfig):
         super().__init__()
-        self.primary = primary
-        self.fast_model = make_model(fast, temperature)
+        self.cfg = cfg
+        self._models: dict[str, object] = {}
+
+    def _model(self, name: str):
+        if name not in self._models:
+            self._models[name] = make_model(name, self.cfg.temperature)
+        return self._models[name]
 
     async def awrap_model_call(self, request, handler):
-        if self.primary != getattr(self.fast_model, "model", None) and breaker_open(self.primary):
-            return await handler(request.override(model=self.fast_model))
-        try:
-            return await handler(request)
-        except Exception as e:
-            if not is_overload(e):
-                raise
-            trip_breaker(self.primary)
-            return await handler(request.override(model=self.fast_model))
+        last: Exception | None = None
+        tried_missing: set[str] = set()
+        for attempt in range(2):
+            for name in model_chain(self.cfg):
+                if name in tried_missing:
+                    continue
+                try:
+                    return await handler(request.override(model=self._model(name)))
+                except Exception as e:  # noqa: BLE001 — provider errors are heterogeneous
+                    last = e
+                    if not skip_model(name, e):
+                        raise
+                    if "404" in str(e) or "not found" in str(e).lower():
+                        tried_missing.add(name)
+            if attempt == 0:
+                await asyncio.sleep(2.0)
+        raise ModelsBusy(BUSY_MESSAGE) from last
 
 
 def _resilience(cfg: ModelConfig, call_limit: int) -> list:
     return [
-        ModelRetryMiddleware(max_retries=2, initial_delay=1.5, max_delay=8.0),
-        OverloadFallback(cfg.chat_model, cfg.fast_model, cfg.temperature),
+        ModelChainFallback(cfg),
         ModelCallLimitMiddleware(run_limit=call_limit, exit_behavior="end"),
     ]
 
@@ -91,13 +103,6 @@ def build_agent(cfg: ModelConfig, checkpointer=None):
             "tools": tools.OUTREACH_TOOLS,
             "interrupt_on": {"draft_email": {"allowed_decisions": ["approve", "edit", "reject"]}},
             "middleware": _resilience(cfg, 10),
-        },
-        {
-            "name": "interview-kit-writer",
-            "description": "Writes a tailored interview kit (questions probing gaps and verifying strengths) for one candidate.",
-            "system_prompt": prompts.INTERVIEW_KIT_WRITER,
-            "tools": tools.KIT_TOOLS,
-            "middleware": _resilience(cfg, 6),
         },
         {
             "name": "pool-researcher",

@@ -17,7 +17,7 @@ from .. import repo
 from ..services import pool, screening
 from . import domain
 from .context import RunContext
-from .schemas import Criterion, InterviewQuestion
+from .schemas import Criterion
 
 Ctx = ToolRuntime[RunContext]
 
@@ -56,7 +56,7 @@ async def get_job_context(runtime: Ctx) -> str:
 @tool
 async def get_candidate(candidate_id: str, runtime: Ctx) -> str:
     """Get one candidate's profile: name, email, extracted facts, latest scorecard, red flags and a CV
-    excerpt. Use for outreach, interview kits and detailed questions."""
+    excerpt. Use for outreach and detailed questions."""
     c = runtime.context
     cand = await repo.get_candidate(c.user_id, candidate_id)
     if str(cand["job_id"]) != c.job_id:
@@ -115,11 +115,13 @@ async def apply_knockouts(runtime: Ctx) -> str:
 
 
 class ScoreInput(BaseModel):
-    candidate_ids: list[str] = Field(min_length=1, max_length=25, description="ids of candidates to score")
+    candidate_ids: list[str] = Field(default_factory=list, max_length=60,
+                                     description="ids to score; leave empty to score every candidate who passed "
+                                                 "knockouts and has not been screened yet")
 
 
 @tool(args_schema=ScoreInput)
-async def score_candidates(candidate_ids: list[str], runtime: Ctx) -> str:
+async def score_candidates(runtime: Ctx, candidate_ids: list[str] | None = None) -> str:
     """Blind-score candidates against the active rubric. The scorer sees only the redacted CV.
     Saves a scorecard (per-criterion 0-5 with verbatim evidence), red flags and a 0-100 overall score."""
     c = runtime.context
@@ -127,6 +129,11 @@ async def score_candidates(candidate_ids: list[str], runtime: Ctx) -> str:
     if not rub:
         return "Error: no rubric yet. Delegate to rubric-builder first."
     prefs = [m["content"] for m in await repo.memories(c.user_id)]
+    if not candidate_ids:
+        candidate_ids = [str(x["id"]) for x in await repo.list_candidates(c.user_id, c.job_id)
+                         if x["knockout_passed"] is not False and not x["screened_at"]]
+        if not candidate_ids:
+            return "Nothing to score: every candidate who passed knockouts is already screened."
 
     async def one(cid: str) -> dict:
         try:
@@ -144,7 +151,7 @@ async def score_candidates(candidate_ids: list[str], runtime: Ctx) -> str:
         except Exception as e:  # noqa: BLE001 — one bad CV must not sink the batch
             return {"id": cid, "error": str(e)[:200]}
 
-    results = await asyncio.gather(*(one(i) for i in dict.fromkeys(candidate_ids)))
+    results = await asyncio.gather(*(one(i) for i in dict.fromkeys(candidate_ids or [])))
     results.sort(key=lambda r: r.get("overall", -1), reverse=True)
     return _j({"rubric_version": rub["version"], "results": results})
 
@@ -217,25 +224,6 @@ async def draft_email(candidate_id: str, kind: str, subject: str, body: str, run
     return f"Approved {kind} email for {cand['display_name']} saved (id {row['id']})."
 
 
-# ── interview kit ────────────────────────────────────────────────────────────
-class KitInput(BaseModel):
-    candidate_id: str
-    questions: list[InterviewQuestion] = Field(min_length=3, max_length=8)
-
-
-@tool(args_schema=KitInput)
-async def save_interview_kit(candidate_id: str, questions: list[InterviewQuestion], runtime: Ctx) -> str:
-    """Save a tailored interview kit for a candidate."""
-    from .. import db
-    c = runtime.context
-    await repo.get_candidate(c.user_id, candidate_id)
-    qs = [q.model_dump() if hasattr(q, "model_dump") else dict(q) for q in questions]
-    await db.execute("insert into public.interview_kits (candidate_id, owner_id, questions, run_id) values (%s,%s,%s,%s)",
-                     candidate_id, c.user_id, db.jb(qs), c.run_id)
-    _emit(runtime, "kit_saved", questions=len(qs))
-    return f"Saved interview kit with {len(qs)} questions."
-
-
 # ── long-term memory ─────────────────────────────────────────────────────────
 @tool
 async def remember_preference(preference: str, runtime: Ctx) -> str:
@@ -251,5 +239,4 @@ ORCHESTRATOR_TOOLS = [get_job_context, apply_knockouts, score_candidates, move_c
                       remember_preference]
 RUBRIC_TOOLS = [get_job_context, save_rubric]
 OUTREACH_TOOLS = [get_job_context, get_candidate, draft_email]
-KIT_TOOLS = [get_job_context, get_candidate, save_interview_kit]
 POOL_TOOLS = [search_candidate_pool, get_candidate]

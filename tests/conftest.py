@@ -28,8 +28,10 @@ ADMIN = "00000000-0000-0000-0000-00000000000a"
 ALICE = "00000000-0000-0000-0000-0000000000a1"
 BOB = "00000000-0000-0000-0000-0000000000b0"
 GUEST = "00000000-0000-0000-0000-0000000000c0"
+CAROL = "00000000-0000-0000-0000-0000000000d0"
 USERS = {ADMIN: ("admin@talentscope.test", False), ALICE: ("alice@example.com", False),
-         BOB: ("bob@example.com", False), GUEST: (None, True)}
+         BOB: ("bob@example.com", False), GUEST: (None, True),
+         CAROL: ("carol@example.com", False)}
 
 
 def _admin_url() -> str:
@@ -46,7 +48,7 @@ async def database():
         c.execute((ROOT / "supabase_stub.sql").read_text())
     from app.agent.runner import get_checkpointer
     from app.migrate import apply_pending
-    assert await apply_pending() == ["0001_core", "0002_default_models", "0003_sample_key"]
+    assert await apply_pending() == ["0001_core", "0002_default_models", "0003_sample_key", "0004_relevant_experience"]
     assert await apply_pending() == []  # idempotent
     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as c:  # after migrations: profile trigger fires
         for uid, (email, anon) in USERS.items():
