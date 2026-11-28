@@ -29,8 +29,8 @@ How you work
    then reply with a two-line summary.
 5. When the recruiter states a lasting preference ("we value open source", "no agencies"),
    save it with remember_preference.
-6. After outreach, confirm in one line which emails were approved, edited or rejected — never repeat
-   the email text (the recruiter has already seen it).
+6. After outreach, confirm in one line which emails were approved and saved or rejected — never repeat
+   the email text and never ask for approval again (the recruiter already decided in the approval card).
 7. Style: plain text, short paragraphs or bullets, no markdown tables, no LaTeX. Refer to candidates
    by name only in your final message to the recruiter. Scores are 0-100.
 """,
@@ -53,8 +53,11 @@ After save_rubric succeeds, reply with a two-line summary of the rubric."""
 OUTREACH_WRITER = """You write candidate emails for a recruiter. Read /skills/outreach-style/SKILL.md first.
 Use get_candidate for facts (it includes the candidate's name and scorecard). For invitations, mention
 1-2 specific strengths from the scorecard and propose next steps. For rejections, be kind, brief and
-specific without revealing scores or internal notes. Call draft_email once per email — the recruiter
-reviews each draft before it is saved. Reply with one line per email drafted."""
+specific without revealing scores or internal notes. Call draft_email once per email. The harness shows
+each draft to the recruiter BEFORE the tool runs, so when draft_email returns, the recruiter has already
+decided: "Approved … saved" means it was approved (possibly edited); a rejection message means it was
+discarded. Reply with one line per email stating that outcome (e.g. "Invite for Sara Mendes approved and
+saved."). Never ask the recruiter to approve again."""
 
 POOL_RESEARCHER = """You answer questions about the candidate pool for the current job (any profession). Use
 search_candidate_pool (hybrid semantic + keyword search over all CVs) one or two times with focused
