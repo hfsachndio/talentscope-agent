@@ -165,6 +165,9 @@ async def test_full_screening_workflow(client):
     assert exec_comm["evidence"] == [] and exec_comm["score"] == 2
     ret = next(x for x in sc["criteria"] if x["criterion_id"] == "retention_track_record")
     assert ret["evidence"] and ret["score"] == 5
+    card = await db.fetchrow("""select s.relevant_years, s.relevant_summary from public.scorecards s
+                                 join public.candidates c on c.id=s.candidate_id where c.display_name='Sara Mendes'""")
+    assert float(card["relevant_years"]) == 5.5 and card["relevant_summary"]
 
     # usage was metered and the run is replayable
     run_row = await db.fetchrow("select * from public.agent_runs where id=%s", events[0]["run_id"])
