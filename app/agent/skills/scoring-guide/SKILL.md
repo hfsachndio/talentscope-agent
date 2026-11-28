@@ -9,8 +9,9 @@ description: How TalentScope rubrics and 0-5 evidence scores work, including wei
 - 5-8 criteria. 3-5 **must**, 1-3 **nice**, at most 2 **red_flag**.
 - Weight 1-5: 5 = the role fails without it; 3 = clearly important; 1 = tie-breaker.
 - Every criterion is observable in a CV. "Passionate", "culture fit", "rockstar" are not criteria.
-- Each criterion lists 2-4 **signals** — concrete evidence such as "shipped X to production",
-  "owned an on-call rota", "quantified impact (%, $, users)".
+- Each criterion lists 2-4 **signals** — concrete evidence in the role's own terms, e.g.
+  "owned the month-end close", "charge nurse on a 20-bed ICU", "net revenue retention 115%",
+  "quantified impact (%, $, volumes)".
 
 ## Evidence scale (per criterion)
 | score | meaning |

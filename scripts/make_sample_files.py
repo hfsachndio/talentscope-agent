@@ -8,8 +8,9 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
-from app.samples import SAMPLE_CVS
+from app.samples import SAMPLE_ROLES
 
+SECTIONS = {"PROFILE", "SUMMARY", "EXPERIENCE", "SKILLS", "EDUCATION", "CERTIFICATIONS", "PROJECTS"}
 OUT = Path(__file__).resolve().parent.parent / "samples"
 OUT.mkdir(exist_ok=True)
 styles = getSampleStyleSheet()
@@ -22,15 +23,16 @@ def esc(s: str) -> str:
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-for cv in SAMPLE_CVS:
+for role_key, cv in [(k, cv) for k, r in SAMPLE_ROLES.items() for cv in r["cvs"]]:
     lines = cv["text"].split("\n")
-    path = OUT / cv["file_name"]
+    (OUT / role_key).mkdir(exist_ok=True)
+    path = OUT / role_key / cv["file_name"]
     if path.suffix == ".pdf":
         flow = [Paragraph(esc(lines[0]), name)]
         for ln in lines[1:]:
             if not ln.strip():
                 flow.append(Spacer(1, 3 * mm))
-            elif ln.isupper():
+            elif ln.strip() in SECTIONS:
                 flow.append(Paragraph(esc(ln), head))
             else:
                 flow.append(Paragraph(esc(ln), body))
@@ -42,7 +44,7 @@ for cv in SAMPLE_CVS:
         for ln in lines[1:]:
             if not ln.strip():
                 continue
-            if ln.isupper():
+            if ln.strip() in SECTIONS:
                 d.add_heading(ln.title(), level=2)
             else:
                 p = d.add_paragraph(ln)

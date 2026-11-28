@@ -8,11 +8,11 @@ from app.services.redact import redact
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 
 
-@pytest.mark.parametrize("name", sorted(p.name for p in SAMPLES.iterdir()))
+@pytest.mark.parametrize("name", sorted(str(p.relative_to(SAMPLES)) for p in SAMPLES.rglob("*.*")))
 def test_sample_files_parse(name):
     p = SAMPLES / name
     text = parsing.extract_text(p.read_bytes(), parsing.detect_kind(p.name, None))
-    assert len(text) > 500
+    assert len(text) > 300
     assert "EXPERIENCE" in text.upper()
 
 

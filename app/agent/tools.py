@@ -185,7 +185,8 @@ async def compare_candidates(candidate_ids: list[str], runtime: Ctx) -> str:
 @tool
 async def search_candidate_pool(query: str, runtime: Ctx, k: int = 6) -> str:
     """Hybrid semantic + keyword search across all CVs for this job. Returns the best-matching
-    candidates with an excerpt. Use focused queries like 'LangGraph agents in production'."""
+    candidates with an excerpt. Use focused queries in the role's own vocabulary, e.g.
+    'ventilated patients ICU', 'month-end close consolidation', 'renewals churn reduction'."""
     c = runtime.context
     hits = await pool.search(c.user_id, c.job_id, query, k=max(1, min(k, 10)))
     _emit(runtime, "pool_search", query=query, hits=len(hits))
@@ -238,7 +239,7 @@ async def save_interview_kit(candidate_id: str, questions: list[InterviewQuestio
 # ── long-term memory ─────────────────────────────────────────────────────────
 @tool
 async def remember_preference(preference: str, runtime: Ctx) -> str:
-    """Save a lasting hiring-manager preference (e.g. 'values open-source contributions'). It will be
+    """Save a lasting hiring-manager preference (e.g. 'values mentoring experience'). It will be
     applied in all future screenings for this recruiter."""
     c = runtime.context
     await repo.add_memory(c.user_id, preference, "agent")

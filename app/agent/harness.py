@@ -101,7 +101,7 @@ def build_agent(cfg: ModelConfig, checkpointer=None):
         },
         {
             "name": "pool-researcher",
-            "description": "Answers questions across the whole candidate pool (e.g. 'who has shipped LangGraph agents?') "
+            "description": "Answers questions across the whole candidate pool (e.g. 'who has charge-nurse experience?') "
                            "with evidence quotes.",
             "system_prompt": prompts.POOL_RESEARCHER,
             "tools": tools.POOL_TOOLS,

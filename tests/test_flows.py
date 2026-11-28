@@ -8,12 +8,19 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from app import db
 from app.agent.schemas import CandidateFacts, CriterionScore, ScreenResult
-from app.samples import GOLD_RUBRIC
+from app.samples import CSM, SAMPLE_ROLES
 from app.testing.fake_llm import ScriptedChatModel, tc
 
 from .conftest import ADMIN, ALICE, BOB, GUEST, as_user, parse_sse
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
+GOLD_RUBRIC = CSM["rubric"]
+STRONG = {  # marker in the strongest CV of each sample role → a verbatim line to quote
+    "net revenue retention of 118%": "Own a book of 45 mid-market accounts worth $3.2M ARR",
+    "Senior Staff Nurse, Intensive Care": "Titrate noradrenaline, vasopressin and sedation infusions to protocol",
+    "Group Financial Reporting Lead": "Own the month-end close for 5 entities in Pakistan and the UAE",
+}
+
 
 
 # ── scripted model behaviour ─────────────────────────────────────────────────
@@ -71,11 +78,11 @@ def policy(msgs, tools):
             return AIMessage("", tool_calls=[tc("get_candidate", {"candidate_id": cid})])
         if "draft_email" not in last_names:
             return AIMessage("", tool_calls=[tc("draft_email", {"candidate_id": cid, "kind": "invite",
-                                                                "subject": "Next steps", "body": "Hi Ayesha, ..."})])
+                                                                "subject": "Next steps", "body": "Hi Sara, ..."})])
         return AIMessage("Drafted 1 invite.")
     if "search_candidate_pool" in tools:
         if not done:
-            return AIMessage("", tool_calls=[tc("search_candidate_pool", {"query": "LangGraph agents in production"})])
+            return AIMessage("", tool_calls=[tc("search_candidate_pool", {"query": "net revenue retention churn renewals"})])
         return AIMessage(done[-1].content[:300])
     return AIMessage("?")
 
@@ -83,17 +90,20 @@ def policy(msgs, tools):
 def structured(schema, msgs):
     text = msgs[-1][1] if isinstance(msgs[-1], tuple) else msgs[-1].content
     if schema is CandidateFacts:
-        return CandidateFacts(full_name="Ayesha Rahman", email="ayesha.rahman@example.com", years_experience=4.5,
-                              skills=["python", "typescript"], notice_period_weeks=4)
+        return CandidateFacts(full_name="Sara Mendes", email="sara.mendes@example.com", years_experience=6,
+                              skills=["customer success", "gainsight"], notice_period_weeks=4, languages=["English"])
     if schema is ScreenResult:
-        strong = "invoice-reconciliation agent" in text
-        quote = "Designed and shipped a LangGraph invoice-reconciliation agent" if strong else "Built React dashboards"
+        rubric = json.loads(text.split("RUBRIC (JSON):\n", 1)[1].split("\n\nHIRING", 1)[0])
+        quote = next((q for marker, q in STRONG.items() if marker in text), None)
+        strong = quote is not None
+        first_must = next(c["id"] for c in rubric if c["kind"] == "must")
         scores = [CriterionScore(criterion_id=c["id"], score=(5 if strong else 2) if c["kind"] != "red_flag" else 0,
-                                 evidence=[quote] if c["id"] == "llm_apps_production" else [], rationale="scripted")
-                  for c in GOLD_RUBRIC]
-        scores.append(CriterionScore(criterion_id="fullstack_delivery", score=4,
+                                 evidence=[quote] if strong and c["id"] == first_must else [], rationale="scripted")
+                  for c in rubric]
+        second_must = [c["id"] for c in rubric if c["kind"] == "must"][1]
+        scores.append(CriterionScore(criterion_id=second_must, score=4,
                                      evidence=["Led a team of 400 engineers at NASA"], rationale="hallucinated"))
-        return ScreenResult(scores=scores, strengths=["agents"], gaps=["none"], summary="The candidate ...",
+        return ScreenResult(scores=scores, strengths=["retention"], gaps=["none"], summary="The candidate ...",
                             recommendation="yes")
     raise AssertionError(schema)
 
@@ -141,22 +151,19 @@ async def test_full_screening_workflow(client):
     assert any(e["type"] == "progress" and e.get("event") == "scoring" for e in events)
     cands = await db.fetch("select display_name, score, stage, knockout_passed from public.candidates where job_id=%s "
                            "order by score desc nulls last", job_id)
+    assert len(cands) == 5
     top = cands[0]
-    assert top["display_name"] == "Ayesha Rahman" and top["stage"] == "shortlisted"
-    assert {c["display_name"] for c in cands if c["knockout_passed"] is False} == {"Mei Lin Chen", "Fatima Zahra Idrisi"}
+    assert top["display_name"] == "Sara Mendes" and top["stage"] == "shortlisted"
+    assert {c["display_name"] for c in cands if c["knockout_passed"] is False} == {"Tom Becker"}  # 12-week notice
     assert all(c["score"] is None for c in cands if c["knockout_passed"] is False)  # failed knockouts not scored
 
     # evidence verification: the hallucinated NASA quote was dropped and its score reduced
     sc = await db.fetchrow("""select s.criteria from public.scorecards s join public.candidates c on c.id=s.candidate_id
-                               where c.display_name='Ayesha Rahman'""")
-    full = next(x for x in sc["criteria"] if x["criterion_id"] == "fullstack_delivery")
-    assert full["evidence"] == [] and full["score"] == 2
-    llm = next(x for x in sc["criteria"] if x["criterion_id"] == "llm_apps_production")
-    assert llm["evidence"] and llm["score"] == 5
-    # deterministic timeline red flag for Lucas' overlapping roles
-    flags = await db.fetch("""select f.kind from public.red_flags f join public.candidates c on c.id=f.candidate_id
-                              where c.display_name='Lucas Moreau'""")
-    assert "inconsistent_dates" in {f["kind"] for f in flags}
+                               where c.display_name='Sara Mendes'""")
+    exec_comm = next(x for x in sc["criteria"] if x["criterion_id"] == "saas_cs_experience")
+    assert exec_comm["evidence"] == [] and exec_comm["score"] == 2
+    ret = next(x for x in sc["criteria"] if x["criterion_id"] == "retention_track_record")
+    assert ret["evidence"] and ret["score"] == 5
 
     # usage was metered and the run is replayable
     run_row = await db.fetchrow("select * from public.agent_runs where id=%s", events[0]["run_id"])
@@ -165,14 +172,14 @@ async def test_full_screening_workflow(client):
     assert replay.status_code == 200 and len(replay.json()["events"]) >= 6
 
     # 3) outreach with human-in-the-loop approval (edit), resumed in a separate request
-    ayesha = await db.fetchrow("select id from public.candidates where job_id=%s and display_name='Ayesha Rahman'", job_id)
-    events = await run(client, job_id, "chat", f"Draft an invitation email for candidate {ayesha['id']}")
+    sara = await db.fetchrow("select id from public.candidates where job_id=%s and display_name='Sara Mendes'", job_id)
+    events = await run(client, job_id, "chat", f"Draft an invitation email for candidate {sara['id']}")
     intr = [e for e in events if e["type"] == "interrupt"]
     assert len(intr) == 1 and events[-1]["status"] == "interrupted"
     action = intr[0]["action_requests"][0]
     assert action["name"] == "draft_email"
     assert await db.fetchrow("select count(*)::int n from public.emails") == {"n": 0}  # nothing saved before approval
-    edited = {**action["args"], "body": "Hi Ayesha — edited by the recruiter."}
+    edited = {**action["args"], "body": "Hi Sara — edited by the recruiter."}
     r = await client.post(f"/v1/runs/{events[0]['run_id']}/resume", headers=as_user(ALICE),
                           json={"decisions": [{"type": "edit", "edited_action": {"name": "draft_email", "args": edited}}]})
     resumed = parse_sse(r.text)
@@ -184,10 +191,10 @@ async def test_full_screening_workflow(client):
     assert r.status_code == 409  # cannot resume twice
 
     # 4) ask the pool (hybrid search through a sub-agent)
-    events = await run(client, job_id, "chat", "Who has shipped LangGraph agents?")
+    events = await run(client, job_id, "chat", "Who has the strongest retention results?")
     assert any(e["type"] == "tool_end" and e["name"] == "search_candidate_pool" for e in events), events
     hits = next(e for e in events if e["type"] == "tool_end" and e["name"] == "search_candidate_pool")["result"]
-    assert "LangGraph" in hits and "excerpt" in hits  # hybrid search returned evidence
+    assert "retention" in hits.lower() and "excerpt" in hits  # hybrid search returned evidence
     assert events[-1]["final"].startswith("Found matches")
 
     # 5) long-term memory
@@ -196,16 +203,32 @@ async def test_full_screening_workflow(client):
     assert mem and mem[0]["source"] == "agent"
 
 
+async def test_every_sample_role_loads_with_correct_knockouts(client):
+    listing = (await client.get("/v1/samples")).json()["roles"]
+    assert {r["key"] for r in listing} == set(SAMPLE_ROLES)
+    for key, role in SAMPLE_ROLES.items():
+        r = await client.post("/v1/samples/load", json={"role": key}, headers=as_user(BOB))
+        assert r.status_code == 200, r.text
+        rows = await db.fetch("select display_name, knockout_passed, facts from public.candidates where job_id=%s", r.json()["job_id"])
+        assert len(rows) == len(role["cvs"])
+        expected = {cv["facts"]["full_name"]: cv["expected"]["knockout"] for cv in role["cvs"]}
+        assert {x["display_name"]: x["knockout_passed"] for x in rows} == expected
+    hannah = await db.fetchrow("select facts from public.candidates where display_name='Hannah Schmidt' and owner_id=%s", BOB)
+    assert any(f["kind"] == "inconsistent_dates" for f in hannah["facts"]["timeline_flags"])  # overlapping posts
+    bad = await client.post("/v1/samples/load", json={"role": "astronaut"}, headers=as_user(BOB))
+    assert bad.status_code == 404
+
+
 async def test_upload_cv_parses_and_redacts(client, stubs):
     install()
     job = await db.fetchrow("insert into public.jobs (owner_id, title, knockouts) values (%s,'Upload test','{}') returning id", BOB)
-    pdf = (SAMPLES / "Ayesha_Rahman_CV.pdf").read_bytes()
+    pdf = (SAMPLES / "customer-success" / "Sara_Mendes_CV.pdf").read_bytes()
     r = await client.post(f"/v1/jobs/{job['id']}/candidates", headers=as_user(BOB),
-                          files={"file": ("Ayesha_Rahman_CV.pdf", pdf, "application/pdf")})
+                          files={"file": ("Sara_Mendes_CV.pdf", pdf, "application/pdf")})
     assert r.status_code == 200, r.text
     row = await db.fetchrow("select redacted_text, file_path, facts from public.candidates where id=%s", r.json()["candidate"]["id"])
-    assert "Ayesha" not in row["redacted_text"] and "ayesha.rahman@example.com" not in row["redacted_text"]
-    assert "LangGraph" in row["redacted_text"] and row["file_path"] in stubs
+    assert "Sara" not in row["redacted_text"] and "sara.mendes@example.com" not in row["redacted_text"]
+    assert "Gainsight" in row["redacted_text"] and row["file_path"] in stubs
     assert row["facts"]["redaction"]["name"] >= 1
     bad = await client.post(f"/v1/jobs/{job['id']}/candidates", headers=as_user(BOB),
                             files={"file": ("photo.png", b"\x89PNG....", "image/png")})
@@ -276,7 +299,8 @@ async def test_eval_suite_and_cooldown(client):
     r = await client.post("/v1/admin/evals", headers=as_user(BOB))
     assert r.status_code == 200, r.text
     m = r.json()["metrics"]
-    assert m["cases"] == 6 and m["knockout_accuracy"] == 1.0 and m["ranking_ok"] is True
+    assert m["cases"] == 15 and m["roles"] == 3 and m["knockout_accuracy"] == 1.0
+    assert m["ranking_ok"] is True and m["ranking_accuracy"] == 1.0
     assert 0 < m["evidence_precision"] < 1  # the scripted hallucination was caught
     assert (await client.post("/v1/admin/evals", headers=as_user(BOB))).status_code == 429
     assert (await client.post("/v1/admin/evals", headers=as_user(ADMIN))).status_code == 200  # admins bypass

@@ -1,5 +1,7 @@
 from app.agent import domain
-from app.samples import GOLD_RUBRIC
+from app.samples import CSM
+
+GOLD_RUBRIC = CSM["rubric"]
 
 R = [{"id": "a", "name": "A", "kind": "must", "weight": 5}, {"id": "b", "name": "B", "kind": "nice", "weight": 1},
      {"id": "rf", "name": "Fluff", "kind": "red_flag", "weight": 2}]
@@ -22,7 +24,7 @@ def test_red_flag_penalty_and_must_have_cap():
 
 
 def test_score_is_bounded_and_ignores_unknown_ids():
-    score, _, _ = domain.overall_score(GOLD_RUBRIC, {"llm_apps_production": 99, "nope": 5})
+    score, _, _ = domain.overall_score(GOLD_RUBRIC, {"retention_track_record": 99, "nope": 5})
     assert 0 <= score <= 100
 
 
