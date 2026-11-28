@@ -1,3 +1,203 @@
 # TalentScope — Agent server
 
-LangGraph Deep Agent + FastAPI for evidence-based, bias-guarded CV screening. Full docs coming with the first release.
+**A LangGraph Deep Agent that turns a stack of CVs into a shortlist a recruiter can defend.**
+Blind scoring against a weighted rubric, verbatim evidence for every score, deterministic knockout
+rules, red-flag detection, and outreach that pauses for human approval.
+
+[![CI](https://github.com/hfsachndio/talentscope-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/hfsachndio/talentscope-agent/actions/workflows/ci.yml)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue) ![deepagents 0.7](https://img.shields.io/badge/deepagents-0.7-teal) ![FastAPI](https://img.shields.io/badge/FastAPI-0.118-009688)
+
+| | |
+|---|---|
+| **Live app** | https://talentscope-web.vercel.app — click **Try it with sample CVs** (no signup) |
+| **API + OpenAPI docs** | https://talentscope-agent.vercel.app/docs · health: [`/health`](https://talentscope-agent.vercel.app/health) |
+| **Frontend repo** | https://github.com/hfsachndio/talentscope-web |
+| **Written note** | [`NOTE.md`](NOTE.md) — problem, harness design, time spent, what's next |
+
+---
+
+## Why this problem
+
+A recruiter screening 100+ CVs for one role is doing a repetitive, high-stakes, easy-to-bias
+judgement. Generic "chat with your CVs" tools make it faster but not *defensible*: they hallucinate
+experience, can't explain a ranking, and quietly absorb bias from names and photos.
+
+TalentScope does **one workflow well** — *job description → rubric → screen → shortlist → outreach* —
+and is designed so every decision has a receipt.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Browser["Next.js app (talentscope-web)"]
+    UI[3-pane workspace<br/>+ live agent console]
+  end
+  subgraph Agent["FastAPI on Vercel (this repo)"]
+    API[REST + SSE API] --> H[Deep Agent harness]
+    H --> T[Custom tools]
+    T --> D[(Deterministic domain logic<br/>scoring · knockouts · evidence check)]
+  end
+  subgraph Supabase
+    PG[(Postgres + RLS<br/>pgvector · checkpoints)]
+    ST[(Storage: private CVs)]
+    AU[Auth: guest + email]
+  end
+  G[Gemini<br/>flash-lite ⇄ flash]
+  UI -- "JWT · CRUD under RLS" --> PG
+  UI -- "JWT · runs (SSE)" --> API
+  UI --> AU
+  API -- "verify JWT (JWKS)" --> AU
+  H --> G
+  T --> PG
+  API --> ST
+```
+
+* The **browser talks to Supabase directly** for reads and simple writes (jobs, stage moves,
+  rubric edits, memory). Row-level security is the tenancy boundary.
+* Everything that involves the model goes through **this server**: agent runs (streamed over
+  Server-Sent Events), CV ingestion, the eval suite and admin APIs. It verifies the user's Supabase
+  JWT and scopes **every query by `owner_id`** (`app/repo.py`).
+
+## The harness
+
+```
+┌──────────────────── orchestrator (main model) ────────────────────┐
+│ write_todos · virtual files · /skills/ (read-only) · /memories/   │
+│ get_job_context · apply_knockouts · score_candidates              │
+│ move_candidate · compare_candidates · remember_preference · task  │
+└───┬───────────────┬──────────────────────┬─────────────────┬──────┘
+    │ task          │ task                 │ task            │ task
+rubric-builder  outreach-writer       interview-kit-writer  pool-researcher
+                (draft_email ⏸ human approval)               (hybrid search)
+```
+
+| Piece | What it is | Where |
+|---|---|---|
+| **Orchestrator** | `deepagents.create_deep_agent` with a versioned system prompt that encodes the screening workflow (knockouts → blind scoring → shortlist → summary) | `app/agent/harness.py`, `prompts.py` |
+| **Planning** | `TodoListMiddleware` — the plan streams to the UI and updates live | harness |
+| **Sub-agents** | 4 specialists, each with its own prompt, tools and call budget, invoked via `task` | harness |
+| **Custom tools** | 11 typed tools; each receives the run context (user, job, run, model config) through LangGraph's `ToolRuntime`, so a tool can't touch another tenant's data even if the model passes a foreign id | `app/agent/tools.py` |
+| **Skills** | `scoring-guide`, `competency-frameworks`, `fair-hiring`, `outreach-style` — `SKILL.md` files mounted read-only at `/skills/` via a `CompositeBackend` (writes denied by a `FilesystemPermission`) | `app/agent/skills/` |
+| **Long-term memory** | The recruiter's preferences (Supabase `memories`) are mounted as `/memories/AGENTS.md` through `MemoryMiddleware`; the agent can add to them with `remember_preference` | harness, runner |
+| **Human-in-the-loop** | `interrupt_on={"draft_email": approve/edit/reject}`; the pause surfaces from inside the sub-agent to the API | harness |
+| **Durable state** | `AsyncPostgresSaver` checkpoints in Supabase — a run pauses on one serverless invocation and **resumes on another** | `app/agent/runner.py` |
+| **Resilience** | `ModelRetryMiddleware` → `OverloadFallback` (circuit breaker: on 503/429/timeout switch model and remember it for 2 min) → model & tool **call limits** | harness, `app/llm.py` |
+| **Observability** | Every run streams typed events to the UI *and* is persisted (`agent_runs`, `agent_events`) with tokens, latency, est. cost and fallback flag — replayable in the run explorer | runner |
+
+### The LLM judges; code decides
+
+The model is used where judgement is needed. Anything that must be consistent, explainable or fair
+is plain, unit-tested Python (`app/agent/domain.py`):
+
+* **Knockout rules** (min years, required skills, notice period, work authorisation) are applied
+  identically to everyone *before* any AI judgement. Unstated facts are "unverified", never an
+  automatic rejection.
+* **Blind scoring** — the scorer only sees a redacted CV (`app/services/redact.py` removes name,
+  contact details, links, photo mentions, DOB/age, gender markers, marital status, nationality).
+  The UI shows a per-candidate *fairness receipt* of what was removed.
+* **Evidence verification** — every quote the model cites is checked against the CV (exact, then
+  fuzzy to survive PDF line breaks). Fabricated quotes are dropped and a criterion scored ≥ 3 with no
+  surviving evidence is reduced to 2. The UI shows "N unverifiable quotes rejected" live.
+* **Scoring arithmetic** — weighted 0-100, red-flag penalties, and a "missing must-have caps the
+  recommendation at *maybe*" rule are computed in code, not by the model.
+* **Timeline red flags** — overlapping full-time roles, gaps > 9 months, job hopping — computed from
+  extracted dates and merged with the model's flags (keyword stuffing, inflated titles…).
+* **The agent never rejects a scored candidate** — only knockout failures are auto-rejected; maybes
+  stay with the recruiter.
+
+## Data model (Supabase)
+
+`migrations/0001_core.sql` — versioned, applied once by `app/migrate.py` under an advisory lock
+(on cold start and via `python -m app.migrate`).
+
+`profiles` · `jobs` · `rubrics` (versioned) · `candidates` · `candidate_chunks` (pgvector 768-d + tsvector)
+· `scorecards` · `red_flags` · `emails` · `interview_kits` · `memories` · `agent_runs` · `agent_events`
+· `eval_runs` · `app_settings` · `audit_log` · Storage bucket `cvs` (private, per-user folders).
+
+All user tables have an `owner_all` RLS policy (`owner_id = auth.uid()`); global tables (settings,
+evals, audit) have RLS on with no client policies, so only the server can read them.
+
+## API
+
+| Method | Path | |
+|---|---|---|
+| `POST` | `/v1/jobs/{id}/runs` | Start a run (`rubric` / `screen` / `chat`) — **SSE stream** |
+| `POST` | `/v1/runs/{id}/resume` | Approve / edit / reject paused tool calls — **SSE stream** |
+| `GET` | `/v1/runs/{id}` · `/v1/jobs/{id}/runs` | Replay a run · list runs |
+| `POST` | `/v1/jobs/{id}/candidates` | Upload a CV (PDF/DOCX/TXT) → parse, extract, redact, embed |
+| `POST` | `/v1/jobs/{id}/knockouts/apply` | Re-apply knockout rules |
+| `POST` | `/v1/samples/load` | Create the fictional sample role (instant, no model calls except embeddings) |
+| `GET` | `/v1/usage` | Runs/tokens/cost in the last 24 h vs the user's limit |
+| `GET` | `/v1/admin/overview · runs · runs/{id} · evals · settings · users · audit` | Admin (read-only for reviewers, identities masked) |
+| `POST/PUT` | `/v1/admin/evals · settings · guests/cleanup · users/{id}/role` | Admin writes (evals: anyone, 10-min cooldown) |
+
+SSE event types: `run · todos · agent_start · agent_end · tool_start · tool_end · progress · token · interrupt · done · error`.
+
+## Evaluation
+
+`app/services/evals.py` runs the blind scorer over six hand-labelled fictional CVs
+(`app/samples.py`: a strong fit, a solid generalist, a keyword-stuffer, overlapping dates, two knockout
+failures, a promising junior) against a gold rubric and reports **band accuracy, score-in-range,
+knockout accuracy, ranking, evidence precision and latency**. It's triggerable from the admin UI and
+stored per model/prompt version so regressions are visible.
+
+Latest live run (gemini-flash-lite, prompt v2): band **100%**, knockouts **100%**, evidence precision
+**100%**, ranking **correct**, score-in-range 83% (the overlapping-dates CV scored below my label
+range because of its red-flag penalty — kept as an honest disagreement rather than tuning the label).
+
+## Model choice & reliability
+
+Measured on the Gemini free tier: `gemini-flash-latest` frequently returned **503** or hung until
+timeout, while `gemini-flash-lite-latest` answered agent steps in **~1–3 s** with good tool calling.
+So Flash-Lite is the default main model and Flash the fallback (`migrations/0002`), both switchable
+in **Admin → Model & prompts** without a redeploy. Thinking level is set to *low*; the circuit breaker
+means one overload costs one failed call, not one per step.
+
+Per-user **daily run limits** (guests 25, users 60 — admin-configurable) protect the shared quota.
+
+## Local development
+
+```bash
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest pytest-asyncio ruff
+export DATABASE_URL=postgresql://…  SUPABASE_URL=…  SUPABASE_SECRET_KEY=…  GEMINI_API_KEY=…
+.venv/bin/python -m app.migrate
+.venv/bin/uvicorn app.main:app --reload --port 8000
+```
+
+### Tests
+
+```bash
+# needs a Postgres 16 with pgvector; Supabase-managed schemas are stubbed in tests/supabase_stub.sql
+TEST_DATABASE_URL=postgresql://postgres@localhost:5432/talentscope_test .venv/bin/pytest -q
+```
+
+31 tests: domain logic, redaction, parsing of real PDF/DOCX files, the circuit breaker, and
+**end-to-end flows through the real harness, Postgres, checkpointer and SSE with a scripted LLM**
+(`app/testing/fake_llm.py`) — rubric via sub-agent, full screening, hallucinated-quote rejection,
+approval → edit → resume across requests, hybrid search, memory, tenant isolation, RLS, rate limits,
+admin read-only masking and the eval suite. CI runs them on every push against `pgvector/pgvector:pg16`.
+
+## Deployment
+
+Vercel (Python runtime, `iad1` next to the database). Supabase is provisioned through the
+**Vercel Marketplace** integration, which injects `POSTGRES_*` / `SUPABASE_*` env vars. The only
+hand-added secrets are `GEMINI_API_KEY` and `ADMIN_EMAILS`.
+
+## Failure modes & trade-offs
+
+| Risk | Mitigation / trade-off |
+|---|---|
+| Model overload / timeouts | Retry → circuit-breaker fallback to the other model → call limits; every run records `fallback_used` |
+| Hallucinated experience | Quote verification + score reduction; evidence precision tracked in evals |
+| Bias from identity | Redaction before scoring; fairness receipt; skills + prompt forbid proxies; knockouts are explicit rules |
+| Serverless limits (300 s) | Scoring fans out in one tool call (parallel, semaphore-bounded); sub-agents have call budgets |
+| Resume re-runs sibling tools | LangGraph re-executes the whole tool node on resume — tools are idempotent/read-only except `draft_email`, which only runs post-approval |
+| Redaction is regex-based | Fast and transparent, but can miss unusual formats; next step is an NER pass |
+| Free-tier quota | Per-user daily limits, 10-min eval cooldown, sample pack with pre-labelled facts |
+
+## What I'd build next
+
+See [`NOTE.md`](NOTE.md#what-id-build-next).
+
+---
+Built by **Hafsah Zulfiqar** for the Z360 AI Solutions Engineer take-home.

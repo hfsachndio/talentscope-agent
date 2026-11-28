@@ -1,0 +1,81 @@
+# TalentScope — written note
+
+**Live:** https://talentscope-web.vercel.app (click *Try it with sample CVs* — no signup)
+**Repos:** [talentscope-web](https://github.com/hfsachndio/talentscope-web) (Next.js + Tailwind + shadcn) ·
+[talentscope-agent](https://github.com/hfsachndio/talentscope-agent) (LangGraph Deep Agent + FastAPI) ·
+Supabase for database, auth, storage and agent checkpoints.
+
+## The problem
+
+Screening CVs is the slowest, most repetitive and most bias-prone step in hiring. A recruiter with
+150 applications for one role reads each for a couple of minutes, applies an unwritten rubric
+inconsistently, and can rarely explain afterwards why candidate #37 was rejected.
+
+AI makes this faster, but a generic chatbot makes it *worse* in the ways that matter: it invents
+experience, can't justify a ranking, and absorbs bias from names and photos. So I scoped TalentScope to
+one workflow — **job description → rubric → screen → shortlist → outreach** — for one user, the
+recruiter, and designed it so every decision comes with a receipt.
+
+## How the harness is designed
+
+A `deepagents` orchestrator owns the workflow and delegates specialised work:
+
+* **Planning & state** — the orchestrator writes a todo plan (streamed live), uses virtual files, and
+  reads domain **skills** (scoring guide, competency frameworks, fair-hiring rules, outreach style)
+  mounted read-only at `/skills/`.
+* **Four sub-agents** — `rubric-builder`, `outreach-writer`, `interview-kit-writer`, `pool-researcher`
+  — each with its own prompt, tools and call budget.
+* **Eleven custom tools** that are thin wrappers over **deterministic domain code**. The principle is
+  *the LLM judges, code decides*: knockout rules, weighted scoring, red-flag penalties, timeline
+  checks and **verification that every quoted piece of evidence actually appears in the CV** are
+  plain, unit-tested Python. Scoring is **blind** — the scorer only sees a redacted CV.
+* **Long-term memory** — recruiter preferences ("we value open source") live in Supabase and are
+  mounted as `/memories/AGENTS.md`; the agent can add to them.
+* **Human in the loop** — `draft_email` is interrupt-gated. The run pauses (state checkpointed in
+  Supabase Postgres), the recruiter approves/edits/rejects in the UI, and the run resumes on a
+  *different* serverless invocation.
+* **Reliability & observability** — retries, a circuit-breaker model fallback, call limits, per-user
+  daily quotas; every run's events, tokens, latency, cost and fallbacks are persisted and replayable.
+
+## What it does
+
+1. **Rubric** — generates a weighted rubric (must-haves, nice-to-haves, red flags) from the JD;
+   the recruiter can edit every line (versioned).
+2. **Upload** — PDF/DOCX CVs are stored privately, parsed, facts extracted, identity redacted, and
+   indexed for hybrid (pgvector + full-text) search.
+3. **Screen** — knockouts → blind scoring of all candidates in parallel → evidence check → red flags →
+   shortlist → summary, all visible step-by-step in a live agent console.
+4. **Decide** — ranked table, drag-and-drop pipeline, side-by-side compare, "ask the pool" chat,
+   tailored interview kits, approval-gated outreach, and a printable/CSV shortlist report.
+5. **Admin** — health dashboard (latency p50/p95, failure and fallback rates, tool reliability), run
+   explorer with full traces, an **eval suite** on labelled CVs, model/prompt switching without a
+   redeploy, usage limits, user management and an audit log. Reviewers get a read-only view.
+
+## How long it took
+
+Roughly one focused weekend day of build time, using AI pair-programming as the brief encourages:
+about a third on the harness and domain logic, a third on the frontend, and the rest on Supabase
+schema/RLS, tests, deployment and live tuning. Live testing changed real decisions — for example,
+measuring that `gemini-flash-latest` was returning 503s on the free tier led to the circuit breaker
+and to Flash-Lite as the default model, which cut agent steps from ~15 s to ~1–3 s.
+
+## Trade-offs I'd discuss
+
+* **Two services instead of one** — a separate agent server mirrors how teams split product and AI
+  backends and keeps Python's agent ecosystem, at the cost of an extra deploy and CORS.
+* **Browser → Supabase directly under RLS** for simple CRUD (fast, less code), server-only for anything
+  that touches the model or crosses tenants.
+* **Regex redaction** is transparent and fast but not perfect; **free-tier models** mean quotas and
+  occasional overloads, which is why limits and fallbacks are first-class.
+
+## What I'd build next
+
+1. **ATS integrations** (Greenhouse/Lever/Workable) so candidates flow in and decisions flow back.
+2. **Calibration loop** — learn rubric weights from the recruiter's overrides and interview outcomes,
+   and show where the AI and the recruiter disagree.
+3. **Stronger fairness tooling** — NER-based redaction, adverse-impact reporting on knockouts, and
+   counterfactual tests in the eval suite (same CV, different name → same score).
+4. **Background jobs** for 500+ CV batches (queue + progress) instead of request-scoped runs.
+5. **Bigger eval set** with multiple roles and inter-rater agreement against human screeners,
+   wired into CI as a quality gate on prompt/model changes.
+6. **Sending email** through Gmail/Outlook after approval, plus interview scheduling.
