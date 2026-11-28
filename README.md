@@ -107,7 +107,7 @@ is plain, unit tested Python (`app/agent/domain.py`):
 
 ## Data model (Supabase)
 
-`migrations/0001…0005`, versioned, applied once by `app/migrate.py` inside one transaction under a
+`migrations/0001…0007`, versioned, applied once by `app/migrate.py` inside one transaction under a
 transaction scoped advisory lock (on cold start and via `python -m app.migrate`). The app connects
 through Supabase's **transaction pooler** with small, short lived pools, the session pooler caps
 clients at 15, which warm serverless instances can exhaust.
@@ -180,11 +180,11 @@ export DATABASE_URL=postgresql://…  SUPABASE_URL=…  SUPABASE_SECRET_KEY=… 
 TEST_DATABASE_URL=postgresql://postgres@localhost:5432/talentscope_test .venv/bin/pytest -q
 ```
 
-44 tests: domain logic, redaction, parsing of real PDF/DOCX files, the model chain and circuit breaker, and
+48 tests: domain logic, redaction, parsing of real PDF/DOCX files, the model chain and circuit breaker, and
 **end to end flows through the real harness, Postgres, checkpointer and SSE with a scripted LLM**
 (`app/testing/fake_llm.py`), rubric via subagent, full screening, hallucinated quote rejection,
 approval → edit → resume across requests, hybrid search, memory, tenant isolation, RLS, rate limits,
-admin read only masking and the eval suite. CI runs them on every push against `pgvector/pgvector:pg16`.
+admin read only masking, role management guards and the eval suite. CI runs them on every push against `pgvector/pgvector:pg16`.
 
 ## Deployment
 
