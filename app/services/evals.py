@@ -50,6 +50,8 @@ async def run_suite(cfg: ModelConfig, triggered_by: str | None) -> dict:
                 "range_ok": exp["min"] <= res["overall"] <= exp["max"],
                 "knockout_ok": ko.passed == exp["knockout"], "knockout_passed": ko.passed,
                 "quotes_total": quotes_total, "quotes_dropped": res["quotes_dropped"], "latency_ms": latency,
+                "detail": {k: res[k] for k in ("criteria", "strengths", "gaps", "summary", "llm_flags",
+                                               "relevant_years", "relevant_experience")},
             }
 
         results = list(await asyncio.gather(*(one(role, cv) for role, cv in samples.all_cases())))
