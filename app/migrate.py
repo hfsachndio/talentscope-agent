@@ -39,23 +39,22 @@ async def status(c: AsyncConnection) -> dict:
 async def apply_pending(database_url: str | None = None) -> list[str]:
     url = database_url or get_settings().database_url
     applied_now: list[str] = []
-    async with await AsyncConnection.connect(url, autocommit=True, prepare_threshold=None) as c:
-        await c.execute("select pg_advisory_lock(%s)", (LOCK_KEY,))
-        try:
+    # One transaction with a transaction-scoped advisory lock: safe for concurrent cold starts and it
+    # works through Supabase's transaction pooler (session-level locks would not).
+    async with await AsyncConnection.connect(url, autocommit=True, prepare_threshold=None, connect_timeout=10) as c:
+        async with c.transaction():
+            await c.execute("select pg_advisory_xact_lock(%s)", (LOCK_KEY,))
             st = await status(c)
             for path in migration_files():
                 if path.stem not in st["pending"]:
                     continue
                 sql = path.read_text()
-                async with c.transaction():
-                    await c.execute(sql)
-                    await c.execute(
-                        "insert into public.schema_migrations (version, checksum) values (%s, %s)",
-                        (path.stem, hashlib.sha256(sql.encode()).hexdigest()[:16]))
+                await c.execute(sql)
+                await c.execute(
+                    "insert into public.schema_migrations (version, checksum) values (%s, %s)",
+                    (path.stem, hashlib.sha256(sql.encode()).hexdigest()[:16]))
                 applied_now.append(path.stem)
                 log.info("applied migration %s", path.stem)
-        finally:
-            await c.execute("select pg_advisory_unlock(%s)", (LOCK_KEY,))
     return applied_now
 
 

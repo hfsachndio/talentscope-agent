@@ -30,15 +30,15 @@ async def _ensure_schema() -> None:
     try:
         from .agent.runner import get_checkpointer
         from .migrate import apply_pending
-        _boot["migrations"] = await apply_pending()
+        applied = await apply_pending()
         try:
             await (await get_checkpointer()).setup()
         except psycopg.errors.UniqueViolation:
             pass  # another instance cold-started at the same moment and created the tables first
+        _boot["migrations"] = applied
     except Exception as e:  # noqa: BLE001 — surfaced on /health instead of crashing every request
         _boot["error"] = f"{type(e).__name__}: {e}"[:500]
-        _boot["migrations"] = []
-        log.exception("schema bootstrap failed")
+        log.exception("schema bootstrap failed")  # migrations stay None, so the next health check retries
 
 
 @asynccontextmanager
@@ -79,6 +79,9 @@ async def root():
 @app.get("/health")
 async def health():
     st = get_settings()
+    if _boot["error"] and st.run_migrations_on_boot:  # a transient failure at cold start: try again
+        _boot["error"] = None
+        await _ensure_schema()
     db_ok, latency = False, None
     try:
         t0 = time.perf_counter()

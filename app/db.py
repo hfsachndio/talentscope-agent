@@ -25,8 +25,8 @@ async def get_pool() -> AsyncConnectionPool:
     global _pool
     if _pool is None:
         _pool = AsyncConnectionPool(
-            get_settings().database_url, min_size=0, max_size=6, kwargs=_conn_kwargs(),
-            open=False, timeout=20, max_idle=60,
+            get_settings().database_url, min_size=0, max_size=4, kwargs=_conn_kwargs(),
+            open=False, timeout=15, max_idle=20, max_lifetime=300,
         )
         await _pool.open()
     return _pool

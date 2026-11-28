@@ -30,8 +30,11 @@ def _csv(name: str) -> list[str]:
 
 @dataclass(frozen=True)
 class Settings:
+    # Supabase's transaction pooler (POSTGRES_URL, port 6543) serves many short-lived serverless
+    # clients; the session pooler (NON_POOLING) caps clients at the pool size and runs out when several
+    # warm instances each hold connections.
     database_url: str = field(default_factory=lambda: clean_pg_url(
-        os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL_NON_POOLING") or os.getenv("POSTGRES_URL", "")))
+        os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or os.getenv("POSTGRES_URL_NON_POOLING", "")))
     supabase_url: str = field(default_factory=lambda: (os.getenv("SUPABASE_URL") or os.getenv("NEXT_PUBLIC_SUPABASE_URL", "")).rstrip("/"))
     supabase_secret_key: str = field(default_factory=lambda: os.getenv("SUPABASE_SECRET_KEY") or os.getenv("SUPABASE_SERVICE_ROLE_KEY", ""))
     supabase_publishable_key: str = field(default_factory=lambda: os.getenv("SUPABASE_PUBLISHABLE_KEY") or os.getenv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", ""))
