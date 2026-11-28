@@ -29,11 +29,10 @@ def _j(obj) -> str:
 def _emit(rt: Ctx, event: str, **data) -> None:
     try:
         rt.stream_writer({**data, "event": event})
-    except Exception:  # noqa: BLE001 — streaming is best-effort
+    except Exception:  # noqa: BLE001
         pass
 
 
-# ── context ──────────────────────────────────────────────────────────────────
 @tool
 async def get_job_context(runtime: Ctx) -> str:
     """Get the current job: description, knockout rules, active rubric and a summary of all candidates
@@ -70,7 +69,6 @@ async def get_candidate(candidate_id: str, runtime: Ctx) -> str:
                "cv_excerpt": cand["raw_text"][:3500]})
 
 
-# ── rubric ───────────────────────────────────────────────────────────────────
 class SaveRubricInput(BaseModel):
     criteria: list[Criterion] = Field(min_length=3, max_length=10)
 
@@ -90,7 +88,6 @@ async def save_rubric(criteria: list[Criterion], runtime: Ctx) -> str:
     return f"Saved rubric v{row['version']} with {len(items)} criteria."
 
 
-# ── screening ────────────────────────────────────────────────────────────────
 @tool
 async def apply_knockouts(runtime: Ctx) -> str:
     """Apply the job's hard requirements (knockout rules) to every candidate deterministically.
@@ -150,7 +147,7 @@ async def score_candidates(runtime: Ctx, candidate_ids: list[str] | None = None)
             return {"id": cid, "blind_label": label, "overall": res["overall"], "recommendation": res["recommendation"],
                     "strengths": res["strengths"][:2], "gaps": res["gaps"][:2], "red_flags": len(res["flags"]),
                     "evidence_quotes_rejected": res["quotes_dropped"]}
-        except Exception as e:  # noqa: BLE001 — one bad CV must not sink the batch
+        except Exception as e:  # noqa: BLE001
             return {"id": cid, "error": str(e)[:200]}
 
     results = await asyncio.gather(*(one(i) for i in dict.fromkeys(candidate_ids or [])))
@@ -190,7 +187,6 @@ async def compare_candidates(candidate_ids: list[str], runtime: Ctx) -> str:
                "candidates": rows})
 
 
-# ── pool search ──────────────────────────────────────────────────────────────
 @tool
 async def search_candidate_pool(query: str, runtime: Ctx, k: int = 6) -> str:
     """Hybrid semantic + keyword search across all CVs for this job. Returns the best-matching
@@ -202,7 +198,6 @@ async def search_candidate_pool(query: str, runtime: Ctx, k: int = 6) -> str:
     return _j(hits) if hits else "No matching candidates."
 
 
-# ── outreach (human-in-the-loop) ─────────────────────────────────────────────
 class EmailInput(BaseModel):
     candidate_id: str
     kind: Literal["invite", "rejection", "follow_up"]
@@ -226,7 +221,6 @@ async def draft_email(candidate_id: str, kind: str, subject: str, body: str, run
     return f"Approved {kind} email for {cand['display_name']} saved (id {row['id']})."
 
 
-# ── long-term memory ─────────────────────────────────────────────────────────
 @tool
 async def remember_preference(preference: str, runtime: Ctx) -> str:
     """Save a lasting hiring-manager preference (e.g. 'values mentoring experience'). It will be

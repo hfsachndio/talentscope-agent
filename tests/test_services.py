@@ -35,5 +35,5 @@ def test_redaction_removes_identity_signals():
     r = redact(cv, names=["Ayesha Rahman"])
     for leaked in ("Ayesha", "Rahman", "ayesha@example.com", "1234567", "1996", "Female", "Married", "Pakistani", "She "):
         assert leaked not in r.text, leaked
-    assert "LangGraph agent" in r.text and "Single-page app" in r.text  # skills survive
+    assert "LangGraph agent" in r.text and "Single-page app" in r.text
     assert r.removed["name"] >= 2 and r.removed["email"] == 1 and r.total >= 7

@@ -16,7 +16,6 @@ from .repo import NotFound
 from .routes import admin, candidates, runs
 
 log = logging.getLogger("talentscope")
-# httpx logs full request URLs at INFO; keep provider traffic out of the logs
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 VERSION = "1.0.0"
@@ -34,11 +33,11 @@ async def _ensure_schema() -> None:
         try:
             await (await get_checkpointer()).setup()
         except psycopg.errors.UniqueViolation:
-            pass  # another instance cold-started at the same moment and created the tables first
+            pass
         _boot["migrations"] = applied
-    except Exception as e:  # noqa: BLE001 — surfaced on /health instead of crashing every request
+    except Exception as e:  # noqa: BLE001
         _boot["error"] = f"{type(e).__name__}: {e}"[:500]
-        log.exception("schema bootstrap failed")  # migrations stay None, so the next health check retries
+        log.exception("schema bootstrap failed")
 
 
 @asynccontextmanager
@@ -59,7 +58,7 @@ app.add_middleware(CORSMiddleware, allow_origins=s.cors_origins, allow_origin_re
 @app.middleware("http")
 async def timing(request: Request, call_next):
     if get_settings().run_migrations_on_boot and _boot["migrations"] is None:
-        await _ensure_schema()  # Vercel may skip lifespan on some cold paths
+        await _ensure_schema()
     t0 = time.perf_counter()
     resp = await call_next(request)
     resp.headers["Server-Timing"] = f"app;dur={(time.perf_counter() - t0) * 1000:.0f}"
@@ -79,7 +78,7 @@ async def root():
 @app.get("/health")
 async def health():
     st = get_settings()
-    if _boot["error"] and st.run_migrations_on_boot:  # a transient failure at cold start: try again
+    if _boot["error"] and st.run_migrations_on_boot:
         _boot["error"] = None
         await _ensure_schema()
     db_ok, latency = False, None

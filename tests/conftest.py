@@ -49,8 +49,8 @@ async def database():
     from app.agent.runner import get_checkpointer
     from app.migrate import apply_pending
     assert await apply_pending() == ["0001_core", "0002_default_models", "0003_sample_key", "0004_relevant_experience", "0005_drop_cost"]
-    assert await apply_pending() == []  # idempotent
-    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as c:  # after migrations: profile trigger fires
+    assert await apply_pending() == []
+    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as c:
         for uid, (email, anon) in USERS.items():
             c.execute("insert into auth.users (id, email, is_anonymous) values (%s,%s,%s)", (uid, email, anon))
     await (await get_checkpointer()).setup()

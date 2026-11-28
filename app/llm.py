@@ -47,24 +47,20 @@ class RunUsage:
 
 
 current_usage: contextvars.ContextVar[RunUsage | None] = contextvars.ContextVar("current_usage", default=None)
-_llm_gate = asyncio.Semaphore(4)  # keep well under free-tier RPM when tools fan out
+_llm_gate = asyncio.Semaphore(4)
 
-# ── overload circuit breaker + model chain ──────────────────────────────────
-# Free-tier Gemini returns 503/429 in bursts, per model. After an overload signal we skip that model
-# for a cool-down window, and walk a chain of other Gemini versions (separate capacity pools) instead
-# of failing the run. Unknown/retired model names are skipped for an hour.
 BREAKER_SECONDS = 90
 MISSING_SECONDS = 3600
 FALLBACK_MODELS = ("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite")
 _overloaded_until: dict[str, float] = {}
-PASS_PAUSES = (2.0, 8.0)  # pauses between passes over the chain (tool calls: up to three passes)
+PASS_PAUSES = (2.0, 8.0)
 
 
 class ModelsBusy(RuntimeError):
     """Every model in the chain is overloaded or unavailable right now."""
 
 
-BUSY_MESSAGE = ("Google's Gemini models are overloaded right now (free tier). Nothing was lost — "
+BUSY_MESSAGE = ("Google's Gemini models are overloaded right now. Nothing was lost, "
                 "please try again in a minute.")
 
 
@@ -96,7 +92,7 @@ def model_chain(cfg: ModelConfig, *, fast: bool = False) -> list[str]:
         base.sort(key=lambda m: "lite" not in m)
     chain = list(dict.fromkeys([*base, *FALLBACK_MODELS]))
     ready = [m for m in chain if not breaker_open(m)]
-    return ready or chain  # everything tripped: try them all anyway
+    return ready or chain
 
 
 def skip_model(name: str, e: BaseException) -> bool:
@@ -131,7 +127,7 @@ class UsageTracker(AsyncCallbackHandler):
                 if model:
                     self.usage.models.add(model)
                     primary = self.usage.primary_model
-                    if primary and ("lite" in model) != ("lite" in primary):  # served by the other tier
+                    if primary and ("lite" in model) != ("lite" in primary):
                         self.usage.fallback_used = True
 
 
@@ -142,11 +138,11 @@ def make_model(name: str, temperature: float = 0.2, timeout: float = 18.0) -> Ba
         return ScriptedChatModel(model_name=name)
     from langchain_google_genai import ChatGoogleGenerativeAI
     kwargs: dict = {}
-    if "2.0" in name:          # Gemini 2.0 has no thinking controls
+    if "2.0" in name:
         pass
-    elif "2.5" in name:        # Gemini 2.5 uses a token budget; 0 disables thinking on lite
+    elif "2.5" in name:
         kwargs["thinking_budget"] = 0 if "lite" in name else 512
-    else:                      # Gemini 3+ "latest" aliases use thinking levels
+    else:
         kwargs["thinking_level"] = "low"
     return ChatGoogleGenerativeAI(
         model=name, google_api_key=s.gemini_api_key, temperature=temperature,
@@ -160,7 +156,7 @@ async def structured[T: BaseModel](schema: type[T], system: str, user: str, cfg:
     chain = model_chain(cfg, fast=fast)
     last: Exception | None = None
     missing: set[str] = set()
-    for attempt in range(len(PASS_PAUSES) + 1):  # walk the chain, pausing longer between passes
+    for attempt in range(len(PASS_PAUSES) + 1):
         for name in chain:
             if name in missing:
                 continue
@@ -173,15 +169,15 @@ async def structured[T: BaseModel](schema: type[T], system: str, user: str, cfg:
                 if name != chain[0] and (u := current_usage.get()):
                     u.fallback_used = True
                 return out  # type: ignore[return-value]
-            except Exception as e:  # noqa: BLE001 — provider errors are heterogeneous
+            except Exception as e:  # noqa: BLE001
                 last = e
                 if is_missing_model(e):
                     missing.add(name)
                 if skip_model(name, e):
                     continue
                 if isinstance(e, ValueError) or "validation" in str(e).lower():
-                    continue  # malformed output: another model usually gets it right
+                    continue
                 raise
         if attempt < len(PASS_PAUSES):
-            await asyncio.sleep(PASS_PAUSES[attempt])  # free-tier per-minute limits reset quickly
+            await asyncio.sleep(PASS_PAUSES[attempt])
     raise ModelsBusy(BUSY_MESSAGE) from last

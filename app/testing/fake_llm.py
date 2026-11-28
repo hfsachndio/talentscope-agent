@@ -27,7 +27,6 @@ class ScriptedChatModel(BaseChatModel):
     model_name: str = "fake"
     tool_names: list[str] = []
 
-    # class-level hooks so tests can script models created deep inside the harness
     POLICY: ClassVar[Policy] = staticmethod(_default_policy)
     STRUCTURED: ClassVar[StructuredPolicy | None] = None
 

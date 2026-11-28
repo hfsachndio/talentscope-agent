@@ -60,7 +60,7 @@ class ModelChainFallback(AgentMiddleware):
                     continue
                 try:
                     return await handler(request.override(model=self._model(name)))
-                except Exception as e:  # noqa: BLE001 — provider errors are heterogeneous
+                except Exception as e:  # noqa: BLE001
                     last = e
                     if not skip_model(name, e):
                         raise
@@ -81,7 +81,6 @@ def _resilience(cfg: ModelConfig, call_limit: int) -> list:
 def build_agent(cfg: ModelConfig, checkpointer=None):
     main = make_model(cfg.chat_model, cfg.temperature)
 
-    # per-thread scratch files live in graph state; skills are a read-only mount from the repo
     backend = CompositeBackend(
         default=StateBackend(),
         routes={"/skills/": FilesystemBackend(root_dir=SKILLS_DIR, virtual_mode=True)},

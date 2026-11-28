@@ -17,7 +17,6 @@ _pool: AsyncConnectionPool | None = None
 
 
 def _conn_kwargs() -> dict[str, Any]:
-    # prepare_threshold=None keeps us compatible with Supabase's transaction pooler
     return {"autocommit": True, "prepare_threshold": None, "row_factory": dict_row}
 
 

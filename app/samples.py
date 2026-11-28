@@ -9,9 +9,6 @@ scoring quality only.
 """
 from __future__ import annotations
 
-# ════════════════════════════════════════════════════════════════════════════════
-# 1. Customer Success Manager (B2B SaaS)
-# ════════════════════════════════════════════════════════════════════════════════
 CSM = {
     "key": "customer-success",
     "domain": "Customer success · B2B SaaS",
@@ -234,9 +231,6 @@ Languages: Arabic (native), English (fluent), French. Notice period: 4 weeks."""
     ],
 }
 
-# ════════════════════════════════════════════════════════════════════════════════
-# 2. ICU Registered Nurse (healthcare)
-# ════════════════════════════════════════════════════════════════════════════════
 NURSE = {
     "key": "icu-nurse",
     "domain": "Healthcare · critical care",
@@ -444,9 +438,6 @@ Notice period: 4 weeks.""",
     ],
 }
 
-# ════════════════════════════════════════════════════════════════════════════════
-# 3. Senior Accountant (finance)
-# ════════════════════════════════════════════════════════════════════════════════
 ACCOUNTANT = {
     "key": "senior-accountant",
     "domain": "Finance · accounting",

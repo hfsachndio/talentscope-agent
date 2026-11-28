@@ -23,9 +23,9 @@ async def score_text(redacted_text: str, criteria: list[dict], cfg: ModelConfig,
     result: ScreenResult = await structured(ScreenResult, prompts.SCREENER, user, cfg, fast=fast)
     ids = {c["id"] for c in criteria}
     raw = [s.model_dump() for s in result.scores if s.criterion_id in ids]
-    for c in criteria:  # criteria the model skipped count as "no evidence"
+    for c in criteria:
         if c["id"] not in {s["criterion_id"] for s in raw}:
-            raw.append({"criterion_id": c["id"], "score": 0, "evidence": [], "rationale": "Not assessed — no evidence found."})
+            raw.append({"criterion_id": c["id"], "score": 0, "evidence": [], "rationale": "Not assessed: no evidence found."})
     verified, dropped = domain.verify_evidence(raw, redacted_text)
     overall, band, notes = domain.overall_score(criteria, {s["criterion_id"]: s["score"] for s in verified})
     return {

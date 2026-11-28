@@ -69,7 +69,7 @@ async def decode_token(token: str) -> dict:
         except jwt.ExpiredSignatureError as e:
             raise HTTPException(401, "Session expired") from e
         except jwt.PyJWTError:
-            pass  # fall through to the Auth API (key rotation, unexpected audience…)
+            pass
     return await _claims_via_auth_api(token)
 
 
@@ -89,5 +89,5 @@ async def current_user(authorization: str = Header(default="")) -> User:
 
 async def admin_user(user: User = Depends(current_user)) -> User:
     if not user.is_admin:
-        raise HTTPException(403, "Admin only — reviewers get a read-only view")
+        raise HTTPException(403, "Admin only. Reviewers get a read only view.")
     return user

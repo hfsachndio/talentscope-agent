@@ -18,7 +18,7 @@ from .config import get_settings
 
 log = logging.getLogger("talentscope.migrate")
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
-LOCK_KEY = 7_360_360  # arbitrary, stable
+LOCK_KEY = 7_360_360
 
 
 def migration_files() -> list[Path]:
@@ -39,8 +39,6 @@ async def status(c: AsyncConnection) -> dict:
 async def apply_pending(database_url: str | None = None) -> list[str]:
     url = database_url or get_settings().database_url
     applied_now: list[str] = []
-    # One transaction with a transaction-scoped advisory lock: safe for concurrent cold starts and it
-    # works through Supabase's transaction pooler (session-level locks would not).
     async with await AsyncConnection.connect(url, autocommit=True, prepare_threshold=None, connect_timeout=10) as c:
         async with c.transaction():
             await c.execute("select pg_advisory_xact_lock(%s)", (LOCK_KEY,))

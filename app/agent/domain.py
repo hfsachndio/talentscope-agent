@@ -11,11 +11,9 @@ from datetime import date
 from difflib import SequenceMatcher
 from typing import Any
 
-# 40 = "related work on every criterion" (all 2s): worth a look, not an outright no
 BANDS = [(80, "strong_yes"), (65, "yes"), (40, "maybe"), (0, "no")]
 
 
-# ── overall score ─────────────────────────────────────────────────────────────
 def overall_score(criteria: list[dict], scores: dict[str, int]) -> tuple[float, str, list[str]]:
     """Weighted 0-100 score + recommendation band + notes explaining caps/penalties."""
     notes: list[str] = []
@@ -43,7 +41,6 @@ def overall_score(criteria: list[dict], scores: dict[str, int]) -> tuple[float, 
     return score, band, notes
 
 
-# ── evidence verification (anti-hallucination) ───────────────────────────────
 def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^\w%$+#./ -]", " ", s.lower())).strip()
 
@@ -54,7 +51,6 @@ def quote_in_text(quote: str, text: str, threshold: float = 0.86) -> bool:
         return False
     if q in t:
         return True
-    # fuzzy: best window match of the same length (handles PDF line-break artefacts)
     n = len(q)
     step = max(1, n // 4)
     best = 0.0
@@ -83,7 +79,6 @@ def verify_evidence(scores: list[dict], text: str) -> tuple[list[dict], int]:
     return out, dropped
 
 
-# ── knockouts ─────────────────────────────────────────────────────────────────
 @dataclass
 class KnockoutResult:
     passed: bool
@@ -114,9 +109,9 @@ def apply_knockouts(rules: dict, facts: dict) -> KnockoutResult:
             ok = True
         elif facts.get("needs_sponsorship") is True:
             ok = False
-        elif have:  # states authorisation, but not for a required country
+        elif have:
             ok = bool(loc_match and facts.get("needs_sponsorship") is False)
-        else:  # not stated: unverified rather than an automatic rejection
+        else:
             ok = None if not loc_match else True
         check("work_authorization", ok,
               f"authorised: {', '.join(sorted(have)) or 'not stated'}; required: {', '.join(sorted(req))}")
@@ -141,7 +136,6 @@ def apply_knockouts(rules: dict, facts: dict) -> KnockoutResult:
     return KnockoutResult(passed=not failed, reasons=[f"{c['rule']}: {c['detail']}" for c in failed], checks=checks)
 
 
-# ── timeline red flags (deterministic) ────────────────────────────────────────
 def _parse_ym(s: str, *, end: bool = False) -> date | None:
     s = (s or "").strip().lower()
     if not s:
@@ -175,16 +169,16 @@ def timeline_flags(timeline: list[dict]) -> list[dict]:
                 flags.append({"kind": "inconsistent_dates", "severity": "medium",
                               "detail": f"Overlapping full-time roles for {overlap} months: "
                                         f"{a.get('title')} @ {a.get('company')} and {b.get('title')} @ {b.get('company')}",
-                              "evidence": f"{a.get('start')}–{a.get('end')} vs {b.get('start')}–{b.get('end')}"})
+                              "evidence": f"{a.get('start')} to {a.get('end')} vs {b.get('start')} to {b.get('end')}"})
     for a, b in zip(roles, roles[1:], strict=False):
         gap = _months(a["_e"], b["_s"])
         if gap > 9:
             flags.append({"kind": "employment_gap", "severity": "low",
-                          "detail": f"{gap}-month gap between roles (ask for context — not a negative by itself)",
+                          "detail": f"{gap} month gap between roles (ask for context; not a negative by itself)",
                           "evidence": f"{a.get('end')} → {b.get('start')}"})
     short = [r for r in roles if _months(r["_s"], r["_e"]) < 12 and r.get("employment_type") != "internship"]
     if len(short) >= 3:
         flags.append({"kind": "job_hopping", "severity": "low",
                       "detail": f"{len(short)} roles shorter than 12 months", "evidence": ", ".join(
-                          f"{r.get('title')} ({r.get('start')}–{r.get('end')})" for r in short[:4])})
+                          f"{r.get('title')} ({r.get('start')} to {r.get('end')})" for r in short[:4])})
     return flags

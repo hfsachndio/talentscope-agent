@@ -25,7 +25,7 @@ class StartRun(BaseModel):
 
 class Decision(BaseModel):
     type: Literal["approve", "edit", "reject"]
-    edited_action: dict[str, Any] | None = None   # {"name": "draft_email", "args": {...}}
+    edited_action: dict[str, Any] | None = None
     message: str | None = None
 
 
@@ -52,14 +52,14 @@ async def enforce_limits(user: User) -> None:
     used = await repo.runs_today(user.id)
     if used >= cap:
         raise HTTPException(429, f"Daily limit reached ({used}/{cap} agent runs in 24h). "
-                                 "This protects the shared free-tier model quota — try again tomorrow.")
+                                 "This protects the shared model quota. Try again tomorrow.")
 
 
 @router.post("/jobs/{job_id}/runs")
 async def start_run(job_id: str, body: StartRun, user: User = Depends(current_user)):
     if not get_settings().ai_configured:
         raise HTTPException(503, "AI is not configured on the server (GEMINI_API_KEY missing).")
-    await repo.get_job(user.id, job_id)  # 404 if not yours
+    await repo.get_job(user.id, job_id)
     await enforce_limits(user)
     thread_id = body.thread_id if body.kind == "chat" else None
     if thread_id and not thread_id.startswith(f"chat:{job_id}:"):

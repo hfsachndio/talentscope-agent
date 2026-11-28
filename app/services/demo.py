@@ -106,7 +106,7 @@ async def _apply_scores(owner_id: str, job_id: str, role_key: str, ids: dict[str
         async with c.transaction():
             for cv in role["cvs"]:
                 if cv["expected"]["knockout"] is False:
-                    continue  # knocked out candidates are never scored
+                    continue
                 card = cards[(role_key, cv["key"])]
                 overall, band, _ = domain.overall_score(criteria, {s["criterion_id"]: s["score"] for s in card["criteria"]})
                 cid = ids[cv["key"]]

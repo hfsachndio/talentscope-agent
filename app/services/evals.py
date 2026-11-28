@@ -16,7 +16,7 @@ import time
 
 from .. import db, samples
 from ..agent import domain
-from ..llm import ModelConfig, RunUsage, UsageTracker, current_usage  # noqa: F401  (UsageTracker for symmetry)
+from ..llm import ModelConfig, RunUsage, UsageTracker, current_usage  # noqa: F401
 from .redact import redact
 from .screening import score_text
 

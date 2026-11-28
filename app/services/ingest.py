@@ -21,12 +21,11 @@ async def ingest_text(owner_id: str, job_id: str, text: str, *, file_name: str |
     facts_d["redaction"] = red.removed
     facts_d["timeline_flags"] = domain.timeline_flags(facts_d.get("timeline", []))
 
-    # Knockouts are applied immediately if the job already defines them
     job = await db.fetchrow("select knockouts from public.jobs where id = %s and owner_id = %s", job_id, owner_id)
     ko = domain.apply_knockouts((job or {}).get("knockouts") or {}, facts_d)
-    facts_d["knockout_checks"] = ko.checks  # per-rule pass / fail / unverified, shown on the swipe card
+    facts_d["knockout_checks"] = ko.checks
 
-    chunks = parsing.chunk(red.text)  # pool search runs over the blind text, too
+    chunks = parsing.chunk(red.text)
     vectors = await embeddings.embed(chunks)
     async with db.conn() as c:
         async with c.transaction():

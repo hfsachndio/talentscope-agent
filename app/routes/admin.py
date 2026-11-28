@@ -99,7 +99,7 @@ async def run_detail(run_id: str, user: User = Depends(current_user)):
     mine = str(run["owner_id"]) == user.id
     events = await db.fetch("select payload from public.agent_events where run_id=%s order by seq", run_id)
     payloads = [e["payload"] for e in events]
-    if not (user.is_admin or mine):  # reviewers see the trace shape, not other people's candidate data
+    if not (user.is_admin or mine):
         payloads = [{k: v for k, v in p.items() if k not in ("args", "result", "task", "final", "text")} for p in payloads]
         run = {**run, "input": {}, "output": {}}
     return {"run": {**run, **_mask(user, run["owner_id"])}, "events": payloads}
@@ -119,7 +119,7 @@ async def trigger_eval(user: User = Depends(current_user)):
         recent = await db.fetchrow(
             "select count(*)::int n from public.eval_runs where started_at > now() - interval '10 minutes'")
         if recent["n"] > 0:
-            raise HTTPException(429, "An eval ran in the last 10 minutes — results are below. Admins can run any time.")
+            raise HTTPException(429, "An eval ran in the last 10 minutes; results are below. Admins can run any time.")
     running = await db.fetchrow(
         "select id from public.eval_runs where status='running' and started_at > now() - interval '5 minutes'")
     if running:

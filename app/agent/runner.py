@@ -55,7 +55,7 @@ class RunRequest:
     kind: str
     message: str | None = None
     thread_id: str | None = None
-    resume: dict | None = None      # {"decisions": [...]} to continue an interrupted run
+    resume: dict | None = None
     parent_run_id: str | None = None
 
 
@@ -79,7 +79,7 @@ class Recorder:
     def add(self, ev: dict) -> dict:
         self.seq += 1
         ev = {"seq": self.seq, "t": round(time.time(), 3), **ev}
-        if ev["type"] != "token":  # tokens are re-derivable from the final answer
+        if ev["type"] != "token":
             self.buf.append(ev)
         return ev
 
@@ -155,7 +155,7 @@ async def run_agent(req: RunRequest) -> AsyncIterator[dict]:
                 continue
             for node, update in (chunk or {}).items():
                 if node == "__interrupt__":
-                    if ns == ():  # surface once, from the root graph
+                    if ns == ():
                         intr = update[0].value if update else {}
                         interrupt_payload = intr
                         status = "interrupted"
@@ -194,17 +194,14 @@ async def run_agent(req: RunRequest) -> AsyncIterator[dict]:
             if len(rec.buf) >= 12:
                 await rec.flush()
     except (GeneratorExit, asyncio.CancelledError):
-        # client went away (closed tab): record the run honestly, no more yields allowed
         current_usage.reset(token)
         await _persist(rec, run_id, req, "failed", final_text, interrupt_payload, usage, started,
                        "client disconnected before the run finished")
         raise
-    except Exception as e:  # noqa: BLE001 — every failure becomes a visible, recorded run state
+    except Exception as e:  # noqa: BLE001
         busy = isinstance(e, ModelsBusy) or is_overload(e)
         if busy and status != "interrupted" and tools_ok > 0:
-            # the work itself (rubric saved, CVs scored…) is done and stored; only the closing summary
-            # could not be written because every model was overloaded — finish honestly, not as a failure
-            final_text = ("Done — results are saved and shown in the workspace. (The written summary was "
+            final_text = ("Done. Results are saved and shown in the workspace. (The written summary was "
                           "skipped because Google's models are busy right now.)")
             yield rec.add({"type": "token", "text": final_text})
         else:
@@ -230,5 +227,5 @@ async def _persist(rec: Recorder, run_id: str, req: RunRequest, status: str, fin
         if req.resume:
             await db.execute("update public.agent_runs set status='completed' where id=%s and status='interrupted'",
                              req.parent_run_id)
-    except Exception:  # noqa: BLE001 — persistence must never mask the stream result
+    except Exception:  # noqa: BLE001
         pass

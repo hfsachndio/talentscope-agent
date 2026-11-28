@@ -41,7 +41,7 @@ async def upload_candidate(job_id: str, file: UploadFile = File(...), user: User
         text = parsing.extract_text(data, kind)
     except parsing.UnsupportedFile as e:
         raise HTTPException(415, str(e)) from e
-    except Exception as e:  # noqa: BLE001 — corrupt files
+    except Exception as e:  # noqa: BLE001
         raise HTTPException(422, f"Could not read {file.filename}: the file looks corrupt or encrypted.") from e
     path = f"{user.id}/{job_id}/{uuid.uuid4().hex[:8]}-{_safe_name(file.filename or 'cv')}"
     cfg = await load_model_config()

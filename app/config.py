@@ -10,7 +10,6 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-# libpq rejects unknown query params such as Supabase's `supa=base-pooler.x`
 _LIBPQ_PARAMS = {"sslmode", "sslrootcert", "connect_timeout", "application_name", "options", "target_session_attrs"}
 
 
@@ -30,9 +29,6 @@ def _csv(name: str) -> list[str]:
 
 @dataclass(frozen=True)
 class Settings:
-    # Supabase's transaction pooler (POSTGRES_URL, port 6543) serves many short-lived serverless
-    # clients; the session pooler (NON_POOLING) caps clients at the pool size and runs out when several
-    # warm instances each hold connections.
     database_url: str = field(default_factory=lambda: clean_pg_url(
         os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or os.getenv("POSTGRES_URL_NON_POOLING", "")))
     supabase_url: str = field(default_factory=lambda: (os.getenv("SUPABASE_URL") or os.getenv("NEXT_PUBLIC_SUPABASE_URL", "")).rstrip("/"))
@@ -47,7 +43,6 @@ class Settings:
     cors_origin_regex: str = field(default_factory=lambda: os.getenv(
         "CORS_ORIGIN_REGEX", r"https://talentscope-web(-[a-z0-9-]+)?\.vercel\.app"))
     run_migrations_on_boot: bool = field(default_factory=lambda: os.getenv("RUN_MIGRATIONS_ON_BOOT", "1") == "1")
-    # tests swap in a scripted model; never set in production
     fake_llm: bool = field(default_factory=lambda: os.getenv("TALENTSCOPE_FAKE_LLM") == "1")
 
     @property

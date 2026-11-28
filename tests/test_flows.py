@@ -15,16 +15,14 @@ from .conftest import ADMIN, ALICE, BOB, CAROL, GUEST, as_user, parse_sse
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 GOLD_RUBRIC = CSM["rubric"]
-STRONG = {  # marker in the strongest CV of each sample role → a verbatim line to quote
+STRONG = {
     "net revenue retention of 118%": "Own a book of 45 mid-market accounts worth $3.2M ARR",
     "Senior Staff Nurse, Intensive Care": "Titrate noradrenaline, vasopressin and sedation infusions to protocol",
     "Group Financial Reporting Lead": "Own the month-end close for 5 entities in Pakistan and the UAE",
 }
 
 
-
-# ── scripted model behaviour ─────────────────────────────────────────────────
-BUSY = {"summary": False}  # flip to make the closing summary hit a provider overload
+BUSY = {"summary": False}
 
 def _tool_msgs(msgs):
     return [m for m in msgs if isinstance(m, ToolMessage)]
@@ -37,7 +35,7 @@ def _instruction(msgs) -> str:
 def policy(msgs, tools):
     done = _tool_msgs(msgs)
     last_names = [m.name for m in done]
-    if "task" in tools:  # orchestrator
+    if "task" in tools:
         ins = _instruction(msgs)
         if "rubric" in ins.lower():
             if not done:
@@ -121,7 +119,6 @@ async def run(client, job_id, kind, message=None, user=ALICE, thread_id=None):
     return parse_sse(r.text)
 
 
-# ── tests ────────────────────────────────────────────────────────────────────
 async def test_health(client):
     r = await client.get("/health")
     assert r.status_code == 200 and r.json()["database"] is True and r.json()["ai_configured"] is True
@@ -135,7 +132,6 @@ async def test_full_screening_workflow(client):
     again = await client.post("/v1/samples/load", headers=as_user(ALICE))
     assert again.json() == {"job_id": job_id, "created": False}
 
-    # 1) rubric via sub-agent
     events = await run(client, job_id, "rubric")
     types = [e["type"] for e in events]
     assert types[0] == "run" and types[-1] == "done" and events[-1]["status"] == "completed"
@@ -144,7 +140,6 @@ async def test_full_screening_workflow(client):
     rub = await db.fetchrow("select version, criteria from public.rubrics where job_id=%s", job_id)
     assert rub["version"] == 1 and len(rub["criteria"]) == len(GOLD_RUBRIC)
 
-    # 2) screening: knockouts → blind scoring → shortlist
     events = await run(client, job_id, "screen")
     assert events[-1]["status"] == "completed", events[-1]
     names = [e.get("name") for e in events if e["type"] == "tool_end"]
@@ -154,11 +149,10 @@ async def test_full_screening_workflow(client):
                            "order by score desc nulls last", job_id)
     assert len(cands) == 5
     top = cands[0]
-    assert top["display_name"] == "Sara Mendes" and top["stage"] == "new"  # the recruiter decides (swipe deck)
-    assert {c["display_name"] for c in cands if c["knockout_passed"] is False} == {"Tom Becker"}  # 12-week notice
-    assert all(c["score"] is None for c in cands if c["knockout_passed"] is False)  # failed knockouts not scored
+    assert top["display_name"] == "Sara Mendes" and top["stage"] == "new"
+    assert {c["display_name"] for c in cands if c["knockout_passed"] is False} == {"Tom Becker"}
+    assert all(c["score"] is None for c in cands if c["knockout_passed"] is False)
 
-    # evidence verification: the hallucinated NASA quote was dropped and its score reduced
     sc = await db.fetchrow("""select s.criteria from public.scorecards s join public.candidates c on c.id=s.candidate_id
                                where c.display_name='Sara Mendes'""")
     exec_comm = next(x for x in sc["criteria"] if x["criterion_id"] == "saas_cs_experience")
@@ -169,20 +163,18 @@ async def test_full_screening_workflow(client):
                                  join public.candidates c on c.id=s.candidate_id where c.display_name='Sara Mendes'""")
     assert float(card["relevant_years"]) == 5.5 and card["relevant_summary"]
 
-    # usage was metered and the run is replayable
     run_row = await db.fetchrow("select * from public.agent_runs where id=%s", events[0]["run_id"])
     assert run_row["status"] == "completed" and run_row["llm_calls"] >= 3 and run_row["tokens_in"] > 0
     replay = await client.get(f"/v1/runs/{events[0]['run_id']}", headers=as_user(ALICE))
     assert replay.status_code == 200 and len(replay.json()["events"]) >= 6
 
-    # 3) outreach with human-in-the-loop approval (edit), resumed in a separate request
     sara = await db.fetchrow("select id from public.candidates where job_id=%s and display_name='Sara Mendes'", job_id)
     events = await run(client, job_id, "chat", f"Draft an invitation email for candidate {sara['id']}")
     intr = [e for e in events if e["type"] == "interrupt"]
     assert len(intr) == 1 and events[-1]["status"] == "interrupted"
     action = intr[0]["action_requests"][0]
     assert action["name"] == "draft_email"
-    assert await db.fetchrow("select count(*)::int n from public.emails") == {"n": 0}  # nothing saved before approval
+    assert await db.fetchrow("select count(*)::int n from public.emails") == {"n": 0}
     edited = {**action["args"], "body": "Hi Sara — edited by the recruiter."}
     r = await client.post(f"/v1/runs/{events[0]['run_id']}/resume", headers=as_user(ALICE),
                           json={"decisions": [{"type": "edit", "edited_action": {"name": "draft_email", "args": edited}}]})
@@ -192,16 +184,14 @@ async def test_full_screening_workflow(client):
     assert email["status"] == "approved" and "edited by the recruiter" in email["body"]
     r = await client.post(f"/v1/runs/{events[0]['run_id']}/resume", headers=as_user(ALICE),
                           json={"decisions": [{"type": "approve"}]})
-    assert r.status_code == 409  # cannot resume twice
+    assert r.status_code == 409
 
-    # 4) ask the pool (hybrid search through a sub-agent)
     events = await run(client, job_id, "chat", "Who has the strongest retention results?")
     assert any(e["type"] == "tool_end" and e["name"] == "search_candidate_pool" for e in events), events
     hits = next(e for e in events if e["type"] == "tool_end" and e["name"] == "search_candidate_pool")["result"]
-    assert "retention" in hits.lower() and "excerpt" in hits  # hybrid search returned evidence
+    assert "retention" in hits.lower() and "excerpt" in hits
     assert events[-1]["final"].startswith("Found matches")
 
-    # 5) long-term memory
     await run(client, job_id, "chat", "Please remember that we value open source")
     mem = await db.fetch("select content, source from public.memories where owner_id=%s", ALICE)
     assert mem and mem[0]["source"] == "agent"
@@ -220,7 +210,7 @@ async def test_every_sample_role_loads_with_correct_knockouts(client):
     checks = await db.fetch("select facts->'knockout_checks' k from public.candidates where owner_id=%s", BOB)
     assert all(isinstance(r["k"], list) for r in checks) and any(r["k"] for r in checks)
     hannah = await db.fetchrow("select facts from public.candidates where display_name='Hannah Schmidt' and owner_id=%s", BOB)
-    assert any(f["kind"] == "inconsistent_dates" for f in hannah["facts"]["timeline_flags"])  # overlapping posts
+    assert any(f["kind"] == "inconsistent_dates" for f in hannah["facts"]["timeline_flags"])
     bad = await client.post("/v1/samples/load", json={"role": "astronaut"}, headers=as_user(BOB))
     assert bad.status_code == 404
 
@@ -260,9 +250,9 @@ async def test_row_level_security_in_postgres():
             cur = await c.execute("select count(*) as n from public.candidates where owner_id <> %s", (BOB,))
             assert (await cur.fetchone())["n"] == 0
             cur = await c.execute("select count(*) as n from public.jobs")
-            assert (await cur.fetchone())["n"] >= 1  # sees own job only
+            assert (await cur.fetchone())["n"] >= 1
             cur = await c.execute("select count(*) as n from public.app_settings")
-            assert (await cur.fetchone())["n"] == 0  # global tables are server-only
+            assert (await cur.fetchone())["n"] == 0
 
 
 async def test_daily_limit_for_guests(client):
@@ -297,7 +287,7 @@ async def test_admin_read_only_vs_write(client):
     assert any(a["action"] == "settings.updated" for a in audit)
     users = (await client.get("/v1/admin/users", headers=as_user(BOB))).json()["users"]
     assert any(u["owner"] == "bob@example.com" for u in users)
-    assert not any(u["owner"] == "alice@example.com" for u in users)  # masked for non-admins
+    assert not any(u["owner"] == "alice@example.com" for u in users)
 
 
 async def test_eval_suite_and_cooldown(client):
@@ -307,9 +297,9 @@ async def test_eval_suite_and_cooldown(client):
     m = r.json()["metrics"]
     assert m["cases"] == 15 and m["roles"] == 3 and m["knockout_accuracy"] == 1.0
     assert m["ranking_ok"] is True and m["ranking_accuracy"] == 1.0
-    assert 0 < m["evidence_precision"] < 1  # the scripted hallucination was caught
+    assert 0 < m["evidence_precision"] < 1
     assert (await client.post("/v1/admin/evals", headers=as_user(BOB))).status_code == 429
-    assert (await client.post("/v1/admin/evals", headers=as_user(ADMIN))).status_code == 200  # admins bypass
+    assert (await client.post("/v1/admin/evals", headers=as_user(ADMIN))).status_code == 200
 
 
 async def test_delete_job_cascades(client):

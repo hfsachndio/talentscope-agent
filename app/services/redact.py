@@ -45,7 +45,6 @@ def redact(text: str, names: list[str] | None = None) -> Redaction:
         return out
 
     out = text
-    # contact details first, so a name inside an email address doesn't break the email match
     out = sub("email", EMAIL_RE, "[EMAIL]", out)
     out = sub("link", URL_RE, "[LINK]", out)
     out = sub("phone", PHONE_RE, "[PHONE]", out)
@@ -54,7 +53,7 @@ def redact(text: str, names: list[str] | None = None) -> Redaction:
         if not tokens:
             continue
         out = sub("name", re.compile(r"\b(?:" + r"\s+".join(tokens) + r")\b", re.I), "[CANDIDATE]", out)
-        for t in tokens:  # also catch the surname or first name on its own
+        for t in tokens:
             if len(t) >= 3:
                 out = sub("name", re.compile(rf"\b{t}\b", re.I), "[CANDIDATE]", out)
     for label, pat in _PATTERNS.items():

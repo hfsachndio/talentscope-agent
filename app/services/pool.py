@@ -32,7 +32,6 @@ async def search(owner_id: str, job_id: str, query: str, k: int = 8) -> list[dic
     [vec] = await embeddings.embed([query], task="RETRIEVAL_QUERY")
     rows = await db.fetch_named(SQL, {"vec": embeddings.to_pgvector(vec), "text": query, "job": job_id,
                                       "owner": owner_id, "k": k * 2})
-    # one best chunk per candidate
     seen: set[str] = set()
     out = []
     for r in rows:
