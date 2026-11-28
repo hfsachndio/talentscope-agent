@@ -5,6 +5,7 @@ import logging
 import time
 from contextlib import asynccontextmanager
 
+import psycopg
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -30,7 +31,10 @@ async def _ensure_schema() -> None:
         from .agent.runner import get_checkpointer
         from .migrate import apply_pending
         _boot["migrations"] = await apply_pending()
-        await (await get_checkpointer()).setup()
+        try:
+            await (await get_checkpointer()).setup()
+        except psycopg.errors.UniqueViolation:
+            pass  # another instance cold-started at the same moment and created the tables first
     except Exception as e:  # noqa: BLE001 — surfaced on /health instead of crashing every request
         _boot["error"] = f"{type(e).__name__}: {e}"[:500]
         _boot["migrations"] = []
