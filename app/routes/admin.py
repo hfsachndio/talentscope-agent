@@ -12,6 +12,7 @@ from .. import db, repo
 from ..agent import prompts
 from ..agent.runner import load_model_config
 from ..auth import User, admin_user, current_user
+from ..config import get_settings
 from ..migrate import status as migration_status
 from ..services.evals import run_suite
 
@@ -193,7 +194,7 @@ class CleanupIn(BaseModel):
 async def cleanup_guests(body: CleanupIn, user: User = Depends(admin_user)):
     rows = await db.fetch(
         """delete from auth.users u using public.profiles p
-            where p.id = u.id and p.is_guest and u.created_at < now() - make_interval(days => %s)
+            where p.id = u.id and coalesce(u.is_anonymous, false) and u.created_at < now() - make_interval(days => %s)
               and coalesce(u.last_sign_in_at, u.created_at) < now() - make_interval(days => %s)
           returning u.id""", body.older_than_days, body.older_than_days)
     await repo.audit(user.id, "guests.cleanup", "auth.users", None, {"deleted": len(rows), "older_than_days": body.older_than_days})
@@ -206,11 +207,20 @@ class RoleIn(BaseModel):
 
 @router.put("/users/{user_id}/role")
 async def set_role(user_id: str, body: RoleIn, user: User = Depends(admin_user)):
-    row = await db.fetchrow("update public.profiles set role=%s where id=%s and not is_guest returning id", body.role, user_id)
-    if not row:
+    if user_id == user.id:
+        raise HTTPException(409, "You cannot change your own role. Ask another admin.")
+    target = await db.fetchrow(
+        """select p.role, u.email, coalesce(u.is_anonymous, false) anon
+             from public.profiles p join auth.users u on u.id = p.id where p.id = %s""", user_id)
+    if not target or target["anon"]:
         raise HTTPException(404, "User not found (guests cannot be admins)")
-    await repo.audit(user.id, "user.role_changed", "profile", user_id, {"role": body.role})
-    return {"ok": True}
+    if body.role == "recruiter" and (target["email"] or "").lower() in get_settings().admin_emails:
+        raise HTTPException(409, "This admin is set by ADMIN_EMAILS on the server; remove the email there instead.")
+    if target["role"] == body.role:
+        return {"ok": True, "changed": False}
+    await db.execute("update public.profiles set role=%s where id=%s", body.role, user_id)
+    await repo.audit(user.id, "user.role_changed", "profile", user_id, {"from": target["role"], "to": body.role})
+    return {"ok": True, "changed": True}
 
 
 @router.get("/audit")

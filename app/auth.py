@@ -82,7 +82,7 @@ async def current_user(authorization: str = Header(default="")) -> User:
     s = get_settings()
     is_admin = bool(email and email.lower() in s.admin_emails and not is_guest)
     if not is_admin:
-        row = await db.fetchrow("select role from public.profiles where id = %s", uid)
+        row = await db.fetchrow("select role from public.profiles where id = %s and not is_guest", uid)
         is_admin = bool(row and row["role"] == "admin" and not is_guest)
     return User(id=uid, email=email, is_guest=is_guest, is_admin=is_admin)
 
