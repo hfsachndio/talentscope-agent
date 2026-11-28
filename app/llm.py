@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -63,6 +64,28 @@ class RunUsage:
 current_usage: contextvars.ContextVar[RunUsage | None] = contextvars.ContextVar("current_usage", default=None)
 _llm_gate = asyncio.Semaphore(4)  # keep well under free-tier RPM when tools fan out
 
+# ── overload circuit breaker ────────────────────────────────────────────────
+# Free-tier Gemini returns 503/429 in bursts. After one overload signal we route straight to the
+# fast model for a cool-down window instead of paying a failed round-trip on every step.
+BREAKER_SECONDS = 120
+_overloaded_until: dict[str, float] = {}
+
+
+def is_overload(e: BaseException) -> bool:
+    text = f"{type(e).__name__} {e}".lower()
+    return any(k in text for k in ("503", "unavailable", "overloaded", "429", "resource_exhausted", "resource exhausted",
+                                   "timeout", "timed out", "deadline"))
+
+
+def breaker_open(model: str) -> bool:
+    return _overloaded_until.get(model, 0) > time.monotonic()
+
+
+def trip_breaker(model: str) -> None:
+    _overloaded_until[model] = time.monotonic() + BREAKER_SECONDS
+    if u := current_usage.get():
+        u.fallback_used = True
+
 
 class UsageTracker(AsyncCallbackHandler):
     """Counts tokens/calls for every chat-model call in the run."""
@@ -96,17 +119,26 @@ def make_model(name: str, temperature: float = 0.2, timeout: float = 40.0) -> Ba
         from .testing.fake_llm import ScriptedChatModel
         return ScriptedChatModel(model_name=name)
     from langchain_google_genai import ChatGoogleGenerativeAI
+    kwargs: dict = {}
+    if "2.5" in name:          # Gemini 2.5 uses a token budget; 0 disables thinking on lite
+        kwargs["thinking_budget"] = 0 if "lite" in name else 512
+    else:                      # Gemini 3+ "latest" aliases use thinking levels
+        kwargs["thinking_level"] = "low"
     return ChatGoogleGenerativeAI(
         model=name, google_api_key=s.gemini_api_key, temperature=temperature,
-        timeout=timeout, max_retries=1,
+        timeout=timeout, max_retries=0, **kwargs,
     )
 
 
 async def structured[T: BaseModel](schema: type[T], system: str, user: str, cfg: ModelConfig, *, fast: bool = True) -> T:
     """One structured-output call with retry + fallback; used inside tools."""
     order = [cfg.fast_model, cfg.chat_model] if fast else [cfg.chat_model, cfg.fast_model]
+    if breaker_open(order[0]):
+        order = order[::-1]
     last: Exception | None = None
     for attempt, name in enumerate(order * 2):  # primary, fallback, primary, fallback
+        if breaker_open(name) and attempt < 2 and not all(breaker_open(m) for m in order):
+            continue
         try:
             async with _llm_gate:
                 model = make_model(name, cfg.temperature).with_structured_output(schema)
@@ -118,5 +150,8 @@ async def structured[T: BaseModel](schema: type[T], system: str, user: str, cfg:
             return out  # type: ignore[return-value]
         except Exception as e:  # noqa: BLE001 — provider errors are heterogeneous
             last = e
+            if is_overload(e):
+                trip_breaker(name)
+                continue  # switch models immediately
             await asyncio.sleep(min(1.5 * (attempt + 1), 5))
     raise RuntimeError(f"model unavailable after retries: {last}") from last

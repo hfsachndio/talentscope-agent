@@ -22,14 +22,14 @@ from deepagents import create_deep_agent
 from deepagents.backends import CompositeBackend, FilesystemBackend, StateBackend
 from deepagents.middleware.filesystem import FilesystemPermission
 from langchain.agents.middleware import (
+    AgentMiddleware,
     ModelCallLimitMiddleware,
-    ModelFallbackMiddleware,
     ModelRetryMiddleware,
     TodoListMiddleware,
     ToolCallLimitMiddleware,
 )
 
-from ..llm import ModelConfig, make_model
+from ..llm import ModelConfig, breaker_open, is_overload, make_model, trip_breaker
 from . import prompts, tools
 from .context import RunContext
 
@@ -37,10 +37,31 @@ SKILLS_DIR = Path(__file__).resolve().parent / "skills"
 MEMORY_PATH = "/memories/AGENTS.md"
 
 
+class OverloadFallback(AgentMiddleware):
+    """Model fallback with a circuit breaker: on 503/429/timeout switch to the fast model, and keep
+    using it for a cool-down window so later steps don't pay a failed round-trip first."""
+
+    def __init__(self, primary: str, fast: str, temperature: float):
+        super().__init__()
+        self.primary = primary
+        self.fast_model = make_model(fast, temperature)
+
+    async def awrap_model_call(self, request, handler):
+        if self.primary != getattr(self.fast_model, "model", None) and breaker_open(self.primary):
+            return await handler(request.override(model=self.fast_model))
+        try:
+            return await handler(request)
+        except Exception as e:
+            if not is_overload(e):
+                raise
+            trip_breaker(self.primary)
+            return await handler(request.override(model=self.fast_model))
+
+
 def _resilience(cfg: ModelConfig, call_limit: int) -> list:
     return [
         ModelRetryMiddleware(max_retries=2, initial_delay=1.5, max_delay=8.0),
-        ModelFallbackMiddleware(make_model(cfg.fast_model, cfg.temperature)),
+        OverloadFallback(cfg.chat_model, cfg.fast_model, cfg.temperature),
         ModelCallLimitMiddleware(run_limit=call_limit, exit_behavior="end"),
     ]
 

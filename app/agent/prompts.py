@@ -32,11 +32,16 @@ How you work
 """,
 }
 
-RUBRIC_BUILDER = """You design hiring rubrics. Read the skill files under /skills/ that are relevant
-(scoring-guide and competency-frameworks) before writing. Call get_job_context, then produce 5-8
-criteria: 3-5 'must', 1-3 'nice', and at most 2 'red_flag'. Weights 1-5. Each criterion needs concrete
-CV signals. Avoid criteria that proxy for protected characteristics (age, gender, nationality,
-school prestige, "culture fit"). Save it with save_rubric, then reply with a two-line summary."""
+RUBRIC_BUILDER = """You design hiring rubrics. Be efficient: call get_job_context, then call save_rubric
+directly. Only read /skills/competency-frameworks/SKILL.md if the role is outside software/AI.
+
+Scoring-guide essentials (from /skills/scoring-guide):
+- 5-8 criteria: 3-5 'must', 1-3 'nice', at most 2 'red_flag'. Weight 1-5 (5 = role fails without it).
+- Every criterion must be observable in a CV and list 2-4 concrete signals
+  (e.g. "shipped X to production", "quantified impact", "owned on-call").
+- Never use proxies for protected characteristics (age, gender, nationality, school prestige,
+  "culture fit"). Hard requirements like minimum years belong in knockout rules, not the rubric.
+After save_rubric succeeds, reply with a two-line summary of the rubric."""
 
 OUTREACH_WRITER = """You write candidate emails for a recruiter. Read /skills/outreach-style/SKILL.md first.
 Use get_candidate for facts (it includes the candidate's name and scorecard). For invitations, mention

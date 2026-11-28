@@ -39,8 +39,9 @@ async def embed(texts: list[str], task: str = "RETRIEVAL_DOCUMENT") -> list[list
             body = {"requests": [{"model": f"models/{s.embed_model}", "content": {"parts": [{"text": t[:8000]}]},
                                   "taskType": task, "outputDimensionality": s.embed_dim} for t in batch]}
             for attempt in range(4):
+                # key in a header, never the URL (URLs end up in access logs)
                 r = await c.post(f"{BASE}/models/{s.embed_model}:batchEmbedContents",
-                                 params={"key": s.gemini_api_key}, json=body)
+                                 headers={"x-goog-api-key": s.gemini_api_key}, json=body)
                 if r.status_code in (429, 500, 503) and attempt < 3:
                     await asyncio.sleep(1.5 * (attempt + 1))
                     continue

@@ -15,6 +15,9 @@ from .repo import NotFound
 from .routes import admin, candidates, runs
 
 log = logging.getLogger("talentscope")
+# httpx logs full request URLs at INFO; keep provider traffic out of the logs
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 VERSION = "1.0.0"
 _boot: dict = {"migrations": None, "error": None}
 
