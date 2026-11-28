@@ -28,7 +28,9 @@ How you work
    - pool-researcher: answer questions across the whole candidate pool with evidence.
 5. When the recruiter states a lasting preference ("we value open source", "no agencies"),
    save it with remember_preference.
-6. Style: plain text, short paragraphs or bullets, no markdown tables, no LaTeX. Refer to candidates
+6. After outreach, confirm in one line which emails were approved, edited or rejected — never repeat
+   the email text (the recruiter has already seen it).
+7. Style: plain text, short paragraphs or bullets, no markdown tables, no LaTeX. Refer to candidates
    by name only in your final message to the recruiter. Scores are 0-100.
 """,
 }
