@@ -1,8 +1,9 @@
 """Model layer: Gemini via LangChain, with fallback, retries, and per-run usage accounting.
 
-* Main model (configurable from the admin panel, default gemini-flash-latest) drives the agent.
-* Fast model (default gemini-flash-lite-latest) does high-volume structured work and is the
-  automatic fallback when the main model is overloaded (503/429/timeouts).
+* Main model (configurable from the admin panel; default gemini-flash-lite-latest, chosen after
+  measuring free-tier latency and 503 rates) drives the agent and the blind scorer.
+* Secondary model (default gemini-flash-latest) is the automatic fallback when the main model is
+  overloaded (503/429/timeouts); a circuit breaker remembers overloads for a cool-down window.
 * Every LLM call made during a run — by the orchestrator, a sub-agent, or a tool — is counted
   by `UsageTracker`, which is how the run explorer and cost meter get their numbers.
 """
@@ -40,8 +41,8 @@ def price_for(model: str) -> tuple[float, float]:
 
 @dataclass
 class ModelConfig:
-    chat_model: str = "gemini-flash-latest"
-    fast_model: str = "gemini-flash-lite-latest"
+    chat_model: str = "gemini-flash-lite-latest"
+    fast_model: str = "gemini-flash-latest"
     temperature: float = 0.2
     prompt_version: str = "v2"
 
@@ -107,13 +108,14 @@ class UsageTracker(AsyncCallbackHandler):
                 self.usage.tokens_out += tout
                 if model:
                     self.usage.models.add(model)
-                    if self.usage.primary_model and "lite" in model and "lite" not in self.usage.primary_model:
+                    primary = self.usage.primary_model
+                    if primary and ("lite" in model) != ("lite" in primary):  # served by the other tier
                         self.usage.fallback_used = True
                 pin, pout = price_for(model or self.usage.primary_model)
                 self.usage.cost_usd += tin / 1e6 * pin + tout / 1e6 * pout
 
 
-def make_model(name: str, temperature: float = 0.2, timeout: float = 40.0) -> BaseChatModel:
+def make_model(name: str, temperature: float = 0.2, timeout: float = 20.0) -> BaseChatModel:
     s = get_settings()
     if s.fake_llm:
         from .testing.fake_llm import ScriptedChatModel

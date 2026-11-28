@@ -259,7 +259,7 @@ async def test_admin_read_only_vs_write(client):
     assert r.status_code == 200, r.text
     detail = r.json()
     assert all("result" not in e and "args" not in e for e in detail["events"])
-    body = {"chat_model": "gemini-flash-latest", "fast_model": "gemini-flash-lite-latest", "temperature": 0.1,
+    body = {"chat_model": "gemini-flash-lite-latest", "fast_model": "gemini-flash-latest", "temperature": 0.1,
             "prompt_version": "v2", "guest_daily_runs": 30, "user_daily_runs": 60}
     assert (await client.put("/v1/admin/settings", json=body, headers=as_user(BOB))).status_code == 403
     r = await client.put("/v1/admin/settings", json=body, headers=as_user(ADMIN))

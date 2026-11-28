@@ -38,8 +38,8 @@ async def get_checkpointer():
 async def load_model_config() -> ModelConfig:
     m = await repo.get_setting("model", {}) or {}
     pv = await repo.get_setting("prompt_version", "v2") or "v2"
-    return ModelConfig(chat_model=m.get("chat_model", "gemini-flash-latest"),
-                       fast_model=m.get("fast_model", "gemini-flash-lite-latest"),
+    return ModelConfig(chat_model=m.get("chat_model", "gemini-flash-lite-latest"),
+                       fast_model=m.get("fast_model", "gemini-flash-latest"),
                        temperature=float(m.get("temperature", 0.2)), prompt_version=str(pv))
 
 
