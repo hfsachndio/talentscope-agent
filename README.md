@@ -14,6 +14,10 @@ rules, red flag detection, and outreach that pauses for human approval.
 | **Frontend repo** | https://github.com/hfsachndio/talentscope-web |
 | **Written note** | [`NOTE.md`](NOTE.md), problem, harness design, time spent, what's next |
 
+![TalentScope](docs/media/TalentScope-overview.jpg)
+
+**Demo video (1 min 50 s):** [talentscope-web/docs/media/TalentScope-demo.mp4](https://github.com/hfsachndio/talentscope-web/blob/main/docs/media/TalentScope-demo.mp4) · **Screenshots:** [talentscope-web README](https://github.com/hfsachndio/talentscope-web#screenshots)
+
 ---
 
 ## Why this problem
