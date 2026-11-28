@@ -51,7 +51,8 @@ async def test_structured_switches_model_on_overload():
     llm._overloaded_until.clear()
 
 
-async def test_structured_gives_up_cleanly():
+async def test_structured_gives_up_cleanly(monkeypatch):
+    monkeypatch.setattr(llm, "PASS_PAUSES", (0.0, 0.0))
     from pydantic import BaseModel
 
     class Out(BaseModel):

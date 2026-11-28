@@ -11,7 +11,8 @@ from datetime import date
 from difflib import SequenceMatcher
 from typing import Any
 
-BANDS = [(80, "strong_yes"), (65, "yes"), (45, "maybe"), (0, "no")]
+# 40 = "related work on every criterion" (all 2s): worth a look, not an outright no
+BANDS = [(80, "strong_yes"), (65, "yes"), (40, "maybe"), (0, "no")]
 
 
 # ── overall score ─────────────────────────────────────────────────────────────

@@ -28,4 +28,4 @@ minus 6 points per weight unit of any red_flag criterion scored ≥ 3, floored a
 A missing must-have (score ≤ 1 on a weight ≥ 4 must) caps the recommendation at "maybe".
 
 ## Recommendation bands
-strong_yes ≥ 80 · yes 65-79 · maybe 45-64 · no < 45
+strong_yes ≥ 80 · yes 65-79 · maybe 40-64 · no < 40 (all 2s = 40: related work everywhere is worth a look)

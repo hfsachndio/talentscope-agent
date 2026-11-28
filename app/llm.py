@@ -73,6 +73,7 @@ BREAKER_SECONDS = 90
 MISSING_SECONDS = 3600
 FALLBACK_MODELS = ("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite")
 _overloaded_until: dict[str, float] = {}
+PASS_PAUSES = (2.0, 8.0)  # pauses between passes over the chain (tool calls: up to three passes)
 
 
 class ModelsBusy(RuntimeError):
@@ -176,7 +177,7 @@ async def structured[T: BaseModel](schema: type[T], system: str, user: str, cfg:
     chain = model_chain(cfg, fast=fast)
     last: Exception | None = None
     missing: set[str] = set()
-    for attempt in range(2):  # two passes over the chain, a short pause between them
+    for attempt in range(len(PASS_PAUSES) + 1):  # walk the chain, pausing longer between passes
         for name in chain:
             if name in missing:
                 continue
@@ -198,6 +199,6 @@ async def structured[T: BaseModel](schema: type[T], system: str, user: str, cfg:
                 if isinstance(e, ValueError) or "validation" in str(e).lower():
                     continue  # malformed output: another model usually gets it right
                 raise
-        if attempt == 0:
-            await asyncio.sleep(2.0)
+        if attempt < len(PASS_PAUSES):
+            await asyncio.sleep(PASS_PAUSES[attempt])  # free-tier per-minute limits reset quickly
     raise ModelsBusy(BUSY_MESSAGE) from last

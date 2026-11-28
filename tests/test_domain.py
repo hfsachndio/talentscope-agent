@@ -12,6 +12,9 @@ def test_overall_score_weighted_and_banded():
     assert score == 100 and band == "strong_yes" and notes == []
     score, band, _ = domain.overall_score(R, {"a": 3, "b": 0})
     assert score == 50.0 and band == "maybe"
+    score, band, _ = domain.overall_score(R, {"a": 2, "b": 2})  # related work everywhere = 40
+    assert score == 40.0 and band == "maybe"
+    assert domain.overall_score(R, {"a": 2, "b": 1})[1] == "no"
 
 
 def test_red_flag_penalty_and_must_have_cap():
