@@ -3,6 +3,23 @@ name = "talentscope-agent"
 version = "1.0.0"
 description = "TalentScope agent server — LangGraph Deep Agent + FastAPI for evidence-based, bias-guarded CV screening"
 requires-python = ">=3.12"
+dependencies = [
+    "fastapi==0.118.*",
+    "uvicorn==0.37.*",
+    "deepagents==0.7.42",
+    "langchain==1.5.2",
+    "langgraph==1.2.24",
+    "langchain-google-genai==4.5.3",
+    "langgraph-checkpoint-postgres==3.2.1",
+    "psycopg[binary]==3.2.*",
+    "psycopg-pool==3.2.*",
+    "pydantic==2.*",
+    "httpx==0.28.*",
+    "PyJWT[crypto]==2.10.*",
+    "pypdf==6.*",
+    "python-docx==1.2.*",
+    "python-multipart==0.0.20",
+]
 
 [tool.ruff]
 line-length = 125
