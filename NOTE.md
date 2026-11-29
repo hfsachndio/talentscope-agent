@@ -57,12 +57,16 @@ A `deepagents` orchestrator owns the workflow and delegates specialised work:
 
 ## How long it took
 
-Roughly one focused weekend day of build time, using AI pair programming as the brief encourages:
-about a third on the harness and domain logic, a third on the frontend, and the rest on Supabase
-schema/RLS, tests, deployment and live tuning. Live testing changed real decisions, for example,
-measuring that `gemini-flash-latest` was returning 503s on the free tier led to the model fallback chain
-and to Flash Lite as the default model, which cut agent steps from ~15 s to ~1 to 3 s; a production
-outage from Supabase's 15 client session pool led to the transaction pooler with small pools.
+About **25 hours from receiving the brief to finishing**, across two days (28 to 29 Nov 2026), using AI pair programming as the brief encourages:
+
+* **28 Nov 2026, 11:17 PKT**: brief received; first commit at 11:56.
+* **By 29 Nov, 01:43**: the product was built, tested and deployed on both Vercel projects, including role management hardening, the README, this note, the SRS and the demo media (81 commits across the two repos). Roughly a third of the build went on the harness and domain logic, a third on the frontend, and the rest on the Supabase schema and RLS, tests, deployment and live tuning.
+* **29 Nov, morning to midday**: repository settings, portfolio media and the demo recording script.
+
+That is elapsed time, not continuous coding. Live testing changed real decisions: measuring that `gemini-flash-latest`
+was returning 503s on the free tier led to the model fallback chain and to Flash Lite as the default model, which cut
+agent steps from ~15 s to ~1 to 3 s, and a production outage from Supabase's 15 client session pool led to the
+transaction pooler with small pools.
 
 ## Tradeoffs I'd discuss
 
