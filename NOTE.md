@@ -59,8 +59,8 @@ A `deepagents` orchestrator owns the workflow and delegates specialised work:
 
 About **25 hours from receiving the brief to finishing**, across two days (28 to 29 Nov 2026), using AI pair programming as the brief encourages:
 
-* **28 Nov 2026, 11:17 PKT**: brief received; first commit at 11:56.
-* **By 29 Nov, 01:43**: the product was built, tested and deployed on both Vercel projects, including role management hardening, the README, this note, the SRS and the demo media (81 commits across the two repos). Roughly a third of the build went on the harness and domain logic, a third on the frontend, and the rest on the Supabase schema and RLS, tests, deployment and live tuning.
+* **28 Nov 2026, 11:17 PKT**: brief received.
+* **By 29 Nov, 01:43**: the product was built, tested and deployed on both Vercel projects, including role management hardening, the README, this note, the SRS and the demo media. Roughly a third of the build went on the harness and domain logic, a third on the frontend, and the rest on the Supabase schema and RLS, tests, deployment and live tuning.
 * **29 Nov, morning to midday**: repository settings, portfolio media and the demo recording script.
 
 That is elapsed time, not continuous coding. Live testing changed real decisions: measuring that `gemini-flash-latest`
